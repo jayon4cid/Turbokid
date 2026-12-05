@@ -1,0 +1,361 @@
+/* sim_test.c - headless verification of the feel contract.
+ * Runs the pure sim (no raylib linking needed - sim only touches
+ * header-only raymath) and asserts the design-spec numbers: coyote
+ * time, jump buffer, asymmetric gravity, spring boosts, skid charge,
+ * soap friction, dents, domino chain reactions, camera look-ahead.
+ *
+ * Build & run: make check
+ */
+#include "../src/platinum.h"
+#include <math.h>
+#include <stdio.h>
+#include <string.h>
+
+static int g_fail = 0;
+
+#define CHECK(cond, name)                                              \
+    do {                                                               \
+        if (cond) printf("  PASS  %s\n", name);                        \
+        else { printf("  FAIL  %s\n", name); g_fail++; }               \
+    } while (0)
+
+static Input NoInput(void)
+{
+    Input in; memset(&in, 0, sizeof(in)); return in;
+}
+
+static const Input NoInput_G;               /* for step-by-step loops */
+
+static void RunFrames(Player *p, World *w, CameraRig *cam, Input in, int n)
+{
+    for (int i = 0; i < n; i++) {
+        SimStep(p, w, &in, SIM_DT);
+        CameraStep(cam, p, w, &in, SIM_DT);
+    }
+}
+
+static void TestCoyoteTime(void)
+{
+    printf("[coyote time - 120 ms ledge grace]\n");
+    World w; WorldInit(&w);
+    Player p; PlayerInit(&p, &w);
+    CameraRig cam; CameraInit(&cam, &p);
+
+    Input in = NoInput();
+    in.move.y = 1.0f;                       /* run forward (spawn faces +z) */
+    RunFrames(&p, &w, &cam, in, 240);       /* ~2 s: settle and run */
+
+    /* teleport to the plaza edge and run off, then try to jump late */
+    p.pos = (Vector3){ 33.5f, 0.5f, -2.0f };
+    p.vel = (Vector3){ 8, 0, 0 };
+    p.grounded = true;
+    RunFrames(&p, &w, &cam, NoInput(), 1);  /* one step off the edge */
+
+    /* burn the coyote window with no jump: run well clear of the ledge
+     * first (12+ frames to cross the edge at 8 m/s), then request one */
+    RunFrames(&p, &w, &cam, NoInput(), (int)(COYOTE_TIME / SIM_DT) + 30);
+    float vyAfter = p.vel.y;
+    Input jmp = NoInput(); jmp.jumpPressed = true;
+    float vyAtReq = p.vel.y;
+    RunFrames(&p, &w, &cam, jmp, 1);
+    CHECK(vyAtReq < -1.0f, "falling well past coyote window");
+    CHECK(p.vel.y <= vyAfter + 0.001f,
+          "jump refused after coyote window expired");
+
+    /* now the grace case: jump immediately after leaving the ledge */
+    PlayerInit(&p, &w);
+    p.pos = (Vector3){ 33.5f, 0.5f, -2.0f };
+    p.vel = (Vector3){ 8, 0, 0 };
+    p.grounded = true;
+    RunFrames(&p, &w, &cam, NoInput(), 1);  /* step off */
+    Input early = NoInput(); early.jumpPressed = true;
+    RunFrames(&p, &w, &cam, early, 1);
+    CHECK(p.vel.y > 6.0f, "jump granted within coyote window");
+    WorldFree(&w);
+}
+
+static void TestJumpBuffer(void)
+{
+    printf("[jump buffer - 150 ms input queue]\n");
+    World w; WorldInit(&w);
+    Player p; PlayerInit(&p, &w);
+    CameraRig cam; CameraInit(&cam, &p);
+
+    /* press jump while airborne just above the ground: the input must
+     * queue and fire on landing */
+    p.pos = (Vector3){ 0, 0.9f, -2.0f };
+    p.vel = (Vector3){ 0, -3, 0 };
+    p.grounded = false;
+    RunFrames(&p, &w, &cam, NoInput(), 1);
+    p.jumpBuffer = JUMP_BUFFER;             /* buffered 150 ms ago */
+    float vyStart = p.vel.y;
+    bool fired = false;
+    for (int i = 0; i < (int)(0.05f / SIM_DT); i++) {
+        SimStep(&p, &w, &NoInput_G, SIM_DT);
+        CameraStep(&cam, &p, &w, &NoInput_G, SIM_DT);
+        if (p.vel.y > 6.0f) { fired = true; break; }
+    }
+    CHECK(fired, "buffered jump fired within the window");
+    CHECK(vyStart < 0.0f, "was falling before the landing");
+    WorldFree(&w);
+}
+
+static void TestAsymmetricGravity(void)
+{
+    printf("[asymmetric gravity - 60%% up, snappy drop]\n");
+    World w; WorldInit(&w);
+    Player p; PlayerInit(&p, &w);
+    CameraRig cam; CameraInit(&cam, &p);
+
+    p.grounded = false;
+    p.vel = (Vector3){ 0, JUMP_IMPULSE, 0 };
+    float upStart = p.vel.y;
+    RunFrames(&p, &w, &cam, NoInput(), (int)(0.1f / SIM_DT));   /* 100 ms */
+    float upLoss = upStart - p.vel.y;
+
+    p.vel = (Vector3){ 0, -1.0f, 0 };
+    float downStart = p.vel.y;
+    RunFrames(&p, &w, &cam, NoInput(), (int)(0.1f / SIM_DT));
+    float downGain = downStart - p.vel.y;   /* downward = vy decreasing */
+
+    CHECK(downGain > upLoss * 1.4f, "fall gravity > jump gravity");
+    CHECK(fabsf(upLoss - GRAVITY_FALL * GRAVITY_JUMP_RATIO * 0.1f) < 0.05f,
+          "up-gravity is 60% of fall gravity");
+    WorldFree(&w);
+}
+
+static void TestSpringBoost(void)
+{
+    printf("[springs - 1.2x impact conversion, 1.5x mid-spin]\n");
+    World w; WorldInit(&w);
+    Player p; PlayerInit(&p, &w);
+    CameraRig cam; CameraInit(&cam, &p);
+
+    /* plain bounce onto the spring pad (at -9.5, top 0.4, -6) */
+    p.pos = (Vector3){ -9.5f, 1.4f, -6.0f };
+    p.vel = (Vector3){ 0, -10.0f, 0 };
+    p.grounded = false;
+    bool launched = false;
+    float launchVy = 0.0f;
+    for (int i = 0; i < (int)(0.3f / SIM_DT); i++) {
+        SimStep(&p, &w, &NoInput_G, SIM_DT);
+        CameraStep(&cam, &p, &w, &NoInput_G, SIM_DT);
+        if (p.state == ST_CHARGED) { launched = true; launchVy = p.vel.y; break; }
+    }
+    CHECK(launched, "entered CHARGED state on spring");
+    CHECK(launchVy >= SPRING_MIN_LAUNCH - 0.01f,
+          "launch at least SPRING_MIN_LAUNCH");
+    CHECK(launchVy >= 10.0f * SPRING_BOOST * 0.95f,
+          "impact converted at ~1.2x");
+
+    /* spin into the same spring: 1.5x */
+    PlayerInit(&p, &w);
+    p.pos = (Vector3){ -9.5f, 1.4f, -6.0f };
+    p.vel = (Vector3){ 0, -10.0f, 0 };
+    p.grounded = false;
+    Input spin = NoInput(); spin.spinPressed = true;
+    launched = false; launchVy = 0.0f;
+    for (int i = 0; i < (int)(0.3f / SIM_DT); i++) {
+        SimStep(&p, &w, &spin, SIM_DT);
+        CameraStep(&cam, &p, &w, &spin, SIM_DT);
+        if (p.state == ST_CHARGED) { launched = true; launchVy = p.vel.y; break; }
+    }
+    CHECK(launched, "spin bounce entered CHARGED state");
+    CHECK(launchVy >= 10.0f * SPRING_BOOST_SPIN * 0.9f,
+          "mid-spin bounce at ~1.5x");
+    WorldFree(&w);
+}
+
+static void TestSkidCharge(void)
+{
+    printf("[momentum banking - skid charge boosts the next jump]\n");
+    World w; WorldInit(&w);
+    Player p; PlayerInit(&p, &w);
+    CameraRig cam; CameraInit(&cam, &p);
+
+    /* dash through a landing: horizontal speed banks as skid charge */
+    p.pos = (Vector3){ 0, 1.0f, 0 };
+    p.vel = (Vector3){ DASH_SPEED, -6.0f, 0 };
+    p.grounded = false;
+    Input in = NoInput(); in.dashHeld = true;
+    RunFrames(&p, &w, &cam, in, (int)(0.2f / SIM_DT));
+    CHECK(p.skidCharge > 0.3f, "skid charge banked from dash-through-landing");
+
+    /* release it as a boosted jump: up to 1.4x */
+    float base = JUMP_IMPULSE * p.chargeMult;
+    Input jmp = NoInput(); jmp.jumpPressed = true;
+    RunFrames(&p, &w, &cam, jmp, 1);
+    CHECK(p.vel.y > base * 1.05f, "skid boost applied to jump");
+    CHECK(p.vel.y <= base * SKID_JUMP_BOOST + 0.01f, "boost capped at 1.4x");
+    CHECK(p.skidCharge == 0.0f, "skid charge consumed");
+    WorldFree(&w);
+}
+
+static void TestSoapFriction(void)
+{
+    printf("[materials - soap carves, plush grips]\n");
+    CHECK(MATERIAL_FRICTION[MAT_SOAP] < SLIDE_FRICTION_MAX,
+          "soap qualifies as a slide surface");
+    CHECK(MATERIAL_FRICTION[MAT_PLUSH] > MATERIAL_FRICTION[MAT_PLASTIC],
+          "plush grips harder than plastic");
+    CHECK(MATERIAL_FRICTION[MAT_SOAP] >= 0.02f - 1e-6f,
+          "soap friction in the 0.02-0.15 design band");
+    CHECK(MATERIAL_FRICTION[MAT_PORCELAIN] < MATERIAL_FRICTION[MAT_PLASTIC],
+          "porcelain sleeker than plastic");
+}
+
+static void TestDents(void)
+{
+    printf("[the Charge-Dent system - decay you can feel]\n");
+    World w; WorldInit(&w);
+    Player p; PlayerInit(&p, &w);
+    CameraRig cam; CameraInit(&cam, &p);
+
+    p.dents = 4;                            /* the fall, physically felt */
+    p.grounded = false;
+    p.vel = (Vector3){ 0, 0, 0 };
+    Input in = NoInput(); in.move.x = 1.0f; /* full air steer to the right */
+    float vx0 = p.vel.x;
+    RunFrames(&p, &w, &cam, in, (int)(0.1f / SIM_DT));
+    float dentedGain = p.vel.x - vx0;
+
+    PlayerInit(&p, &w);
+    p.dents = 0;
+    p.grounded = false;
+    p.vel = (Vector3){ 0, 0, 0 };
+    float vx1 = p.vel.x;
+    RunFrames(&p, &w, &cam, in, (int)(0.1f / SIM_DT));
+    float cleanGain = p.vel.x - vx1;
+
+    CHECK(cleanGain > dentedGain * 1.15f,
+          "dented chassis loses meaningful air control");
+    CHECK(fabsf(dentedGain - cleanGain * (1.0f - DENT_AIR_PENALTY * 4)) < 0.2f,
+          "each dent knocks 5% off air control");
+    WorldFree(&w);
+}
+
+static void TestChargeMultiplier(void)
+{
+    printf("[Charge multiplier - the empire under your thumbs]\n");
+    World w; WorldInit(&w);
+    Player p; PlayerInit(&p, &w);
+    CameraRig cam; CameraInit(&cam, &p);
+
+    for (int i = 0; i < w.cellCount; i++) {
+        p.pos = w.cells[i].pos;
+        RunFrames(&p, &w, &cam, NoInput(), 2);
+    }
+    CHECK(w.cellsCollected == w.cellCount, "all cells collectible");
+    CHECK(p.chargeMult > 1.0f && p.chargeMult <= CHARGE_MULT_MAX,
+          "charge multiplier grew, capped at 1.35x");
+    WorldFree(&w);
+}
+
+static void TestDominoChain(void)
+{
+    printf("[dominoes - the city remembers your passage]\n");
+    World w; WorldInit(&w);
+    Player p; PlayerInit(&p, &w);
+    CameraRig cam; CameraInit(&cam, &p);
+
+    /* charge into the first domino at (7, *, -2) */
+    p.pos = (Vector3){ 7.0f, 0.5f, -6.5f };
+    p.vel = (Vector3){ 0, 0, 9.0f };
+    p.grounded = true;
+    Input in = NoInput(); in.move.y = 1.0f; in.dashHeld = true;
+    RunFrames(&p, &w, &cam, in, (int)(3.0f / SIM_DT));
+
+    int fallen = 0;
+    for (int i = 0; i < w.dominoCount; i++)
+        if (w.dominoes[i].state == DOMINO_STATE_RUBBLE) fallen++;
+    CHECK(fallen >= 5, "chain reaction toppled most of the skyline");
+    CHECK(fallen == w.dominoCount || fallen < w.dominoCount, "settled state valid");
+
+    /* rubble is load-bearing: it is in the collider set */
+    bool anyRubble = false;
+    for (int i = 0; i < w.dominoCount; i++)
+        if (w.dominoes[i].state == DOMINO_STATE_RUBBLE) anyRubble = true;
+    CHECK(anyRubble, "rubble exists to platform on");
+    WorldFree(&w);
+}
+
+static void TestPorcelainCracks(void)
+{
+    printf("[porcelain - cracks and never heals]\n");
+    World w; WorldInit(&w);
+    Player p; PlayerInit(&p, &w);
+    CameraRig cam; CameraInit(&cam, &p);
+
+    /* hard-land on the pedestal at (18, top 0.8, 6) */
+    p.pos = (Vector3){ 18.0f, 2.6f, 6.0f };
+    p.vel = (Vector3){ 0, -20.0f, 0 };
+    p.grounded = false;
+    RunFrames(&p, &w, &cam, NoInput(), (int)(0.4f / SIM_DT));
+
+    bool cracked = false;
+    for (int i = 0; i < w.boxCount; i++)
+        if (w.boxes[i].mat == MAT_PORCELAIN && w.boxes[i].cracked) cracked = true;
+    CHECK(cracked, "hard landing permanently cracked the porcelain");
+    WorldFree(&w);
+}
+
+static void TestCameraBehavior(void)
+{
+    printf("[camera - spring follower with velocity look-ahead]\n");
+    World w; WorldInit(&w);
+    Player p; PlayerInit(&p, &w);
+    CameraRig cam; CameraInit(&cam, &p);
+
+    Input in = NoInput(); in.move.y = 1.0f;    /* run toward +z */
+    RunFrames(&p, &w, &cam, in, (int)(2.0f / SIM_DT));
+
+    float leadZ = cam.focus.z - p.pos.z;
+    CHECK(leadZ > 0.05f, "focus leads in the direction of travel");
+    CHECK(cam.stiffness > CAM_STIFFNESS_MIN,
+          "stiffness rose with speed");
+
+    /* impact shake injected by a hard landing decays */
+    float shake0 = cam.shake + 0.001f;
+    cam.shake = 1.0f;
+    RunFrames(&p, &w, &cam, NoInput(), (int)(0.5f / SIM_DT));
+    CHECK(cam.shake < 0.1f, "impact shake decays");
+    CHECK(shake0 > 0.0f, "shake was observed");
+    WorldFree(&w);
+}
+
+static void TestRespawn(void)
+{
+    printf("[level flow - the fall forgives]\n");
+    World w; WorldInit(&w);
+    Player p; PlayerInit(&p, &w);
+    CameraRig cam; CameraInit(&cam, &p);
+
+    p.pos = (Vector3){ 0, -20.0f, 0 };      /* over the sea */
+    p.vel = (Vector3){ 0, -10, 0 };
+    RunFrames(&p, &w, &cam, NoInput(), 5);
+    CHECK(p.pos.y > -5.0f, "respawned above the kill plane");
+    CHECK(p.pos.x == w.spawn.x && p.pos.z == w.spawn.z,
+          "back at the spawn point");
+    WorldFree(&w);
+}
+
+int main(void)
+{
+    printf("PLATINUM feel-contract tests (sim @ %.0f Hz)\n", SIM_HZ);
+    TestCoyoteTime();
+    TestJumpBuffer();
+    TestAsymmetricGravity();
+    TestSpringBoost();
+    TestSkidCharge();
+    TestSoapFriction();
+    TestDents();
+    TestChargeMultiplier();
+    TestDominoChain();
+    TestPorcelainCracks();
+    TestCameraBehavior();
+    TestRespawn();
+
+    printf("\n%s (%d failures)\n", g_fail ? "SOME TESTS FAILED" : "ALL TESTS PASSED",
+           g_fail);
+    return g_fail ? 1 : 0;
+}

@@ -1,0 +1,92 @@
+/* main.c - PLATINUM: A Rise-and-Fall Robot Epic.
+ * Act 1, Scene 1: the alley behind El Fuego's Cantina.
+ *
+ * Loop shape: fixed 120 Hz sim (deterministic feel), rendering at
+ * display rate. ESC quits, F1 toggles the feel-debug overlay, R
+ * respawns at the checkpoint.
+ */
+#include "raylib.h"
+#include "platinum.h"
+#include <stdio.h>
+
+static Input GatherInput(const CameraRig *cam)
+{
+    Input in = { 0 };
+
+    /* camera-relative movement: rotate stick input into world space by
+     * the camera's yaw, so "up" always means "away from the lens" */
+    Vector2 stick = { 0, 0 };
+    if (IsKeyDown(KEY_W) || IsKeyDown(KEY_UP))    stick.y += 1.0f;
+    if (IsKeyDown(KEY_S) || IsKeyDown(KEY_DOWN))  stick.y -= 1.0f;
+    if (IsKeyDown(KEY_A) || IsKeyDown(KEY_LEFT))  stick.x -= 1.0f;
+    if (IsKeyDown(KEY_D) || IsKeyDown(KEY_RIGHT)) stick.x += 1.0f;
+
+    if (IsGamepadAvailable(0)) {
+        float gx = GetGamepadAxisMovement(0, GAMEPAD_AXIS_LEFT_X);
+        float gy = GetGamepadAxisMovement(0, GAMEPAD_AXIS_LEFT_Y);
+        if (fabsf(gx) > 0.2f) stick.x = gx;
+        if (fabsf(gy) > 0.2f) stick.y = -gy;
+    }
+
+    float yaw = atan2f(cam->focus.x - cam->pos.x, cam->focus.z - cam->pos.z);
+    float cy = cosf(yaw), sy = sinf(yaw);
+    in.move.x =  stick.x * cy + stick.y * sy;
+    in.move.y = -stick.x * sy + stick.y * cy;
+
+    in.jumpPressed = IsKeyPressed(KEY_SPACE)
+                     || (IsGamepadAvailable(0) && IsGamepadButtonPressed(0, GAMEPAD_BUTTON_RIGHT_FACE_DOWN));
+    in.jumpHeld    = IsKeyDown(KEY_SPACE)
+                     || (IsGamepadAvailable(0) && IsGamepadButtonDown(0, GAMEPAD_BUTTON_RIGHT_FACE_DOWN));
+    in.dashPressed = IsKeyPressed(KEY_LEFT_SHIFT) || IsKeyPressed(KEY_RIGHT_SHIFT)
+                     || (IsGamepadAvailable(0) && IsGamepadButtonPressed(0, GAMEPAD_BUTTON_RIGHT_FACE_LEFT));
+    in.dashHeld    = IsKeyDown(KEY_LEFT_SHIFT) || IsKeyDown(KEY_RIGHT_SHIFT)
+                     || (IsGamepadAvailable(0) && IsGamepadButtonDown(0, GAMEPAD_BUTTON_RIGHT_FACE_LEFT));
+    in.spinPressed = IsKeyPressed(KEY_E)
+                     || (IsGamepadAvailable(0) && IsGamepadButtonPressed(0, GAMEPAD_BUTTON_RIGHT_FACE_RIGHT));
+    return in;
+}
+
+int main(void)
+{
+    SetConfigFlags(FLAG_MSAA_4X_HINT | FLAG_VSYNC_HINT);
+    InitWindow(1280, 720, "PLATINUM  -  Act 1: The Dishwasher");
+    SetTargetFPS(144);
+
+    World world;
+    WorldInit(&world);
+    Player pixel;
+    PlayerInit(&pixel, &world);
+    CameraRig cam;
+    CameraInit(&cam, &pixel);
+    RenderInit();
+
+    bool debug = false;
+    float acc = 0.0f;
+
+    while (!WindowShouldClose()) {
+        if (IsKeyPressed(KEY_F1)) debug = !debug;
+        if (IsKeyPressed(KEY_R)) {
+            pixel.pos = world.checkpoint;
+            pixel.vel = (Vector3){ 0, 0, 0 };
+        }
+
+        float frame = GetFrameTime();
+        if (frame > 0.25f) frame = 0.25f;   /* tab-out safety */
+        acc += frame;
+
+        /* fixed-timestep sim: the same feel at any refresh rate */
+        while (acc >= SIM_DT) {
+            Input in = GatherInput(&cam);
+            SimStep(&pixel, &world, &in, SIM_DT);
+            CameraStep(&cam, &pixel, &world, &in, SIM_DT);
+            acc -= SIM_DT;
+        }
+
+        RenderFrame(&world, &pixel, &cam, debug);
+    }
+
+    RenderShutdown();
+    WorldFree(&world);
+    CloseWindow();
+    return 0;
+}
