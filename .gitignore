@@ -1,4 +1,9 @@
 build/
 platinum
-vendor/raylib/*.o
+platinum.exe
+*.o
+*.a
+*.d
+vendor/raylib/src/*.o
+vendor/raylib/src/libraylib.a
 vendor/raylib/libraylib.a
