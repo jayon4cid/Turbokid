@@ -1,0 +1,7 @@
+platinum
+platinum.exe
+*.o
+*.a
+*.d
+vendor/raylib/src/*.o
+vendor/raylib/src/libraylib.a
