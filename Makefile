@@ -3,7 +3,7 @@
 # Test:  make check      (headless feel-contract tests, no display needed)
 
 RAYLIB_DIR := vendor/raylib
-RAYLIB_LIB := $(RAYLIB_DIR)/src/libraylib.a
+RAYLIB_LIB := $(RAYLIB_DIR)/libraylib.a
 
 CC      ?= cc
 CFLAGS  := -std=c11 -O2 -Wall -Wextra -Wno-unused-parameter -Isrc -I$(RAYLIB_DIR)
@@ -27,12 +27,14 @@ GAME_SRC := src/main.c src/gfx/render.c $(SIM_SRC)
 all: platinum
 
 # raylib's Makefile wants its own enum (PLATFORM_DESKTOP), not DESKTOP:
-# a wrong value leaves GRAPHICS unset and emits a bare -D to gcc
+# a wrong value leaves GRAPHICS unset and emits a bare -D to gcc.
+# RAYLIB_RELEASE_PATH=. keeps the archive next to the flattened sources:
+# upstream's default (../src) assumes an unflattened raylib checkout
 $(RAYLIB_LIB):
-	$(MAKE) -C $(RAYLIB_DIR) PLATFORM=PLATFORM_DESKTOP
+	$(MAKE) -C $(RAYLIB_DIR) PLATFORM=PLATFORM_DESKTOP RAYLIB_RELEASE_PATH=.
 
 platinum: $(GAME_SRC) $(RAYLIB_LIB)
-	$(CC) $(CFLAGS) $(GAME_SRC) -o $@ -L$(RAYLIB_DIR)/src $(LDFLAGS)
+	$(CC) $(CFLAGS) $(GAME_SRC) -o $@ -L$(RAYLIB_DIR) $(LDFLAGS)
 
 run: platinum
 	./platinum
