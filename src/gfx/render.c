@@ -491,6 +491,10 @@ static void DrawWorld3D(const World *w, const Player *p)
                  0.34f, 0.12f, 0.14f, (Color){ 60, 100, 160, 255 });
     }
 
+    /* Pixel himself: the white chassis with red boots, drawn last so
+     * he reads on top of the world */
+    DrawPixelBot(p);
+
     /* contact shadow: cheap, readable, always grounded */
     {
         Vector3 sp = { p->pos.x, p->pos.y - PIXEL_HALF_Y + 0.02f, p->pos.z };

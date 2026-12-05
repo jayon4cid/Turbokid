@@ -34,7 +34,7 @@ $(RAYLIB_LIB):
 	$(MAKE) -C $(RAYLIB_DIR) PLATFORM=PLATFORM_DESKTOP RAYLIB_RELEASE_PATH=.
 
 platinum: $(GAME_SRC) $(RAYLIB_LIB)
-	$(CC) $(CFLAGS) $(GAME_SRC) -o $@ -L$(RAYLIB_DIR) $(LDFLAGS)
+	$(CC) $(CFLAGS) $(GAME_SRC) -o $@ -L$(RAYLIB_DIR) $(LDFLAGS) $(LDLIBS)
 
 run: platinum
 	./platinum
