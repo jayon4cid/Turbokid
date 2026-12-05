@@ -29,6 +29,7 @@ static const Color PAL[] = {
     [10] = { 150, 118,  84, 255 },  /* warehouse crate wood          */
     [11] = { 224, 110, 190, 255 },  /* contraband plush pile         */
     [12] = { 130, 150, 180, 255 },  /* moving-platform steel         */
+    [13] = { 250, 204, 60, 255 },   /* crane yellow: Snaphook's hide */
 };
 #define PAL_SIZE (int)(sizeof(PAL) / sizeof(PAL[0]))
 
@@ -82,6 +83,12 @@ static const char *ChicoLinesWarehouse[] = {
     "CHICO-CHIP: Crates of contraband plush as far as the eye can see.",
     "CHICO-CHIP: This is the big leagues now, Pixel. The CHOP SHOP league.",
     "CHICO-CHIP: ...you're enjoying this, aren't you?"
+};
+static const char *ChicoLinesHarbor[] = {
+    "CHICO-CHIP: The Harbor! Smell that? Money. And fish. Mostly money.",
+    "CHICO-CHIP: Rubber-duck ferries, hermano. We're smuggling in STYLE.",
+    "CHICO-CHIP: Captain Snaphook. They say she never let go of a shipment.",
+    "CHICO-CHIP: ...or a grudge. Watch the cargo, Pixel. WATCH THE CARGO.",
 };
 #define CHICO_LINE_COUNT 4
 
@@ -331,6 +338,47 @@ static void DrawDomino(const Domino *d)
     }
 }
 
+/* Captain Snaphook: the decommissioned magnet-crane. Her cab rides
+ * the mast with a captain's hat and a grudge; the cargo swings on the
+ * real sim pendulum; the clutch light tells you when the winch is
+ * exposed. Defeated, her eyes soften and the cargo hangs still. */
+static void DrawSnaphook(const Snaphook *s, const World *w)
+{
+    /* the cable: from jib anchor to the swinging cargo */
+    DrawCylinderEx(s->anchor, s->cargoPos, 0.06f, 0.06f, 6,
+                   Dim((Color){ 90, 90, 100, 255 }));
+
+    /* the cargo: a magnetized container, the thing you dodge */
+    Color cargo = w->hatCollected
+        ? (Color){ 255, 170, 70, 255 }          /* magnet hot: gold    */
+        : (Color){ 214, 84, 84, 255 };          /* plain container red */
+    DrawAABB(s->cargoPos, (Vector3){ 1.2f, 1.0f, 1.2f }, cargo);
+    DrawCubeWires(s->cargoPos, 2.4f, 2.0f, 2.4f,
+                  Dim((Color){ 120, 40, 40, 255 }));
+
+    /* the clutch (winch): green flash = exposed, dark = shielded */
+    bool exposed = s->clutchFlash > 0.0f || s->defeated;
+    DrawAABB(s->clutchPos, (Vector3){ 1.0f, 0.55f, 1.4f }, PAL[13]);
+    DrawCube(Vector3Add(s->clutchPos, (Vector3){ 0, 0.65f, 0 }),
+             0.3f, 0.2f, 0.3f,
+             exposed ? (Color){ 120, 230, 160, 255 }
+                     : (Color){ 200, 60, 60, 255 });
+
+    /* the cab: Snaphook herself, eyes on the arena, captain's hat */
+    Vector3 cab = { 24.9f, 21.4f, 2 };
+    DrawCube(cab, 2.4f, 2.2f, 3.0f, PAL[13]);
+    Color eye = s->defeated ? (Color){ 120, 230, 160, 255 }
+                            : (Color){ 255, 70, 70, 255 };
+    DrawCube(Vector3Add(cab, (Vector3){ -1.21f, 0.2f, -0.6f }),
+             0.02f, 0.25f, 0.25f, eye);
+    DrawCube(Vector3Add(cab, (Vector3){ -1.21f, 0.2f, 0.6f }),
+             0.02f, 0.25f, 0.25f, eye);
+    DrawCube(Vector3Add(cab, (Vector3){ 0, 1.35f, 0 }),
+             2.0f, 0.5f, 2.6f, (Color){ 40, 44, 60, 255 });     /* hat */
+    DrawCube(Vector3Add(cab, (Vector3){ 0, 1.15f, -1.7f }),
+             3.0f, 0.12f, 1.2f, (Color){ 40, 44, 60, 255 });    /* brim */
+}
+
 static void DrawWorld3D(const World *w, const Player *p)
 {
     for (int i = 0; i < w->boxCount; i++) {
@@ -354,14 +402,29 @@ static void DrawWorld3D(const World *w, const Player *p)
 
     for (int i = 0; i < w->platCount; i++) {
         const MovingPlatform *mp = &w->platforms[i];
-        DrawAABB(mp->pos, mp->half, PAL[12]);
-        DrawCube(Vector3Add(mp->pos, (Vector3){ 0, mp->half.y + 0.02f, 0 }),
-                 0.3f, 0.02f, 0.3f, (Color){ 255, 220, 90, 160 });
+        if (w->level == LEVEL_HARBOR) {
+            /* rubber-duck ferries: the Harbor's crossing, in style */
+            DrawAABB(mp->pos, mp->half, (Color){ 255, 214, 60, 255 });
+            DrawCube(Vector3Add(mp->pos, (Vector3){ 0, 0.25f,
+                                    mp->half.z + 0.25f }),
+                     0.5f, 0.3f, 0.5f, (Color){ 255, 150, 60, 255 });
+            DrawCube(Vector3Add(mp->pos, (Vector3){ -0.3f, 0.55f,
+                                    mp->half.z + 0.25f }),
+                     0.12f, 0.12f, 0.05f, (Color){ 20, 24, 38, 255 });
+            DrawCube(Vector3Add(mp->pos, (Vector3){ 0.3f, 0.55f,
+                                    mp->half.z + 0.25f }),
+                     0.12f, 0.12f, 0.05f, (Color){ 20, 24, 38, 255 });
+        } else {
+            DrawAABB(mp->pos, mp->half, PAL[12]);
+            DrawCube(Vector3Add(mp->pos, (Vector3){ 0, mp->half.y + 0.02f, 0 }),
+                     0.3f, 0.02f, 0.3f, (Color){ 255, 220, 90, 160 });
+        }
     }
 
     for (int i = 0; i < w->copCount; i++) DrawCop(&w->cops[i], p);
     for (int i = 0; i < w->gangCount; i++) DrawGang(&w->gangBots[i]);
     for (int i = 0; i < w->clawCount; i++) DrawClaw(&w->claws[i]);
+    if (w->hasBoss) DrawSnaphook(&w->boss, w);
     if (w->level == LEVEL_BOARDWALK) DrawFerrisWheel((float)GetTime());
     if (w->level == LEVEL_WAREHOUSE) {
         /* hanging work lamps: the only warmth in the Warehouse */
@@ -402,6 +465,20 @@ static void DrawWorld3D(const World *w, const Player *p)
             DrawCube(Vector3Add(pos, (Vector3){ 0, 0.85f, 0 }),
                      0.04f, 0.3f, 0.04f, (Color){ 255, 210, 80, 255 });
         }
+    }
+
+    /* the metal hat: the optional turn from hazard to grapple */
+    if (w->level == LEVEL_HARBOR && !w->hatCollected) {
+        float bob = sinf((float)GetTime() * 2.5f) * 0.1f;
+        Vector3 hp = Vector3Add(w->hatPos, (Vector3){ 0, bob, 0 });
+        DrawCylinder(hp, 0.22f, 0.22f, 0.3f, 12, (Color){ 80, 84, 110, 255 });
+        DrawCylinder(Vector3Add(hp, (Vector3){ 0, -0.15f, 0 }),
+                     0.45f, 0.45f, 0.04f, 12, (Color){ 60, 64, 88, 255 });
+    } else if (w->hatCollected && w->level == LEVEL_HARBOR) {
+        Vector3 hp = Vector3Add(p->pos, (Vector3){ 0, PIXEL_HALF_Y + 0.35f, 0 });
+        DrawCylinder(hp, 0.2f, 0.2f, 0.24f, 12, (Color){ 80, 84, 110, 255 });
+        DrawCylinder(Vector3Add(hp, (Vector3){ 0, -0.12f, 0 }),
+                     0.4f, 0.4f, 0.04f, 12, (Color){ 60, 64, 88, 255 });
     }
 
     /* Chico-Chip: half-melted retro cartridge, heart of gold */
@@ -447,6 +524,17 @@ static void DrawHUD(const World *w, const Player *p, const CameraRig *cam,
              34, 147, 20,
              w->mercies >= w->zaps ? (Color){ 150, 240, 190, 255 }
                                    : (Color){ 255, 150, 150, 255 });
+
+    /* the boss meter: the Harbor fight has a scoreboard */
+    if (w->hasBoss && !w->boss.defeated) {
+        DrawRectangleRounded((Rectangle){ 20, 188, 240, 40 }, 0.5f, 8,
+                             (Color){ 20, 26, 44, 200 });
+        DrawText(TextFormat("SNAPHOOK  %d / %d", w->boss.hits, SNAPHOOK_HITS),
+                 34, 197, 20,
+                 w->boss.clutchFlash > 0.0f
+                     ? (Color){ 150, 240, 190, 255 }
+                     : (Color){ 255, 170, 170, 255 });
+    }
 
     /* Pixel's face-screen in the HUD: the mood mirror */
     {
@@ -504,7 +592,9 @@ static void DrawHUD(const World *w, const Player *p, const CameraRig *cam,
 
     /* Chico-Chip, dreaming out loud (his dreams get bigger each act) */
     {
-        const char *line = (w->level == LEVEL_WAREHOUSE)
+        const char *line = (w->level == LEVEL_HARBOR)
+            ? ChicoLinesHarbor[w->chico.lineIdx % CHICO_LINE_COUNT]
+            : (w->level == LEVEL_WAREHOUSE)
             ? ChicoLinesWarehouse[w->chico.lineIdx % CHICO_LINE_COUNT]
             : (w->level == LEVEL_BOARDWALK)
             ? ChicoLinesBoardwalk[w->chico.lineIdx % CHICO_LINE_COUNT]
@@ -528,16 +618,22 @@ static void DrawHUD(const World *w, const Player *p, const CameraRig *cam,
 
     /* district banner: the climb continues */
     if (w->botCount > 0 && w->botsRescued >= w->botCount) {
-        const char *t1 = (w->level == LEVEL_WAREHOUSE)
+        const char *t1 = (w->level == LEVEL_HARBOR)
+            ? "CAPTAIN SNAPHOOK DEFEATED"
+            : (w->level == LEVEL_WAREHOUSE)
             ? "THE WAREHOUSE IS YOURS"
             : (w->level == LEVEL_BOARDWALK) ? "THE BOARDWALK IS YOURS"
                                             : "ACT 1 COMPLETE";
-        const char *t2 = (w->level == LEVEL_WAREHOUSE)
+        const char *t2 = (w->level == LEVEL_HARBOR)
+            ? "She never let go. You did. The empire's front door is open."
+            : (w->level == LEVEL_WAREHOUSE)
             ? "The Chop Shop has your name on a manifest now."
             : (w->level == LEVEL_BOARDWALK)
             ? "Word spreads. ENTER: THE WAREHOUSE DISTRICT"
             : "The Climb awaits. ENTER: THE BOARDWALK";
-        const char *t3 = (w->level == LEVEL_WAREHOUSE)
+        const char *t3 = (w->level == LEVEL_HARBOR)
+            ? "(The Neon Mile and the Chop Shop await...)"
+            : (w->level == LEVEL_WAREHOUSE)
             ? "(The Neon Mile approaches...)"
             : (w->level == LEVEL_BOARDWALK)
             ? "(Crates of contraband plush, and the foremen who count them...)"
@@ -587,6 +683,8 @@ void RenderFrame(const World *w, const Player *p, const CameraRig *rig,
     if (w->level == LEVEL_WAREHOUSE) {
         sky = (Color){ 34, 30, 44, 255 };        /* dark, detuned */
         dim = 0.62f;
+    } else if (w->level == LEVEL_HARBOR) {
+        sky = (Color){ 148, 214, 255, 255 };     /* bright harbor morning */
     } else if (w->level == LEVEL_BOARDWALK) {
         sky = (Color){ 134, 208, 255, 255 };     /* a touch more gold */
     }

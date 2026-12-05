@@ -334,6 +334,99 @@ static void BuildWarehouse(World *w)
     w->bots[w->botCount++] = (LostBot){ { 28, 0.6f, -12 }, false, false, 7, 0 };
 }
 
+/* ------------------------------------------------------------------
+ * ACT 2, DISTRICT 3 - The Harbor: a vertical climb up container
+ * stacks and a decommissioned crane, over water crossed by rubber-
+ * duck ferries, toward the boss: Captain Snaphook, who arms herself
+ * with cargo. Dock top at y = 0; the arena deck at y ~ 16; the sea
+ * takes everything below y = -8. Rise per step stays under the 2.25 m
+ * jump apex - the climb is honest platforming, skid-boost rewarded.
+ * ------------------------------------------------------------------ */
+static void BuildHarbor(World *w)
+{
+    w->spawn = (Vector3){ -28, 1.0f, 2 };
+    w->checkpoint = w->spawn;
+    w->chico.pos = (Vector3){ -26, 0.55f, 5.0f };
+    w->chico.lineTimer = 2.0f;
+    w->actorBounds = (Vector2){ 29.0f, 10.0f };
+
+    /* the dock: planks over the sea */
+    AddBox(w, (Vector3){ -20, -0.5f, 2 }, (Vector3){ 10, 0.5f, 8 },
+           MAT_PLASTIC, 0, false);
+
+    /* rubber-duck ferries: the crossing. One travels, one bobs. */
+    AddPlatform(w, (Vector3){ -9, 0.5f, 2 }, (Vector3){ 1, 0.5f, 2 },
+                (Vector3){ 1.6f, 0.3f, 1.6f }, 9.0f, 0.0f);
+    AddPlatform(w, (Vector3){ 7, 0.4f, -3 }, (Vector3){ 7, 0.9f, -3 },
+                (Vector3){ 1.4f, 0.3f, 1.4f }, 3.2f, 0.0f);
+
+    /* container island: the staircase (2.0 m rises, honest jumps) */
+    AddBox(w, (Vector3){ 5, 1, 2 }, (Vector3){ 2, 1, 1.6 }, MAT_PLASTIC, 4, false);
+    AddBox(w, (Vector3){ 9, 2, 2 }, (Vector3){ 2, 1, 1.6 }, MAT_PLASTIC, 5, false);
+    AddBox(w, (Vector3){ 13, 3, 2 }, (Vector3){ 2, 1, 1.6 }, MAT_PLASTIC, 12, false);
+    AddBox(w, (Vector3){ 17, 4, 2 }, (Vector3){ 1.5, 1, 1.6 }, MAT_PLASTIC, 4, false);
+
+    /* the crane: mast, jib, and service steps up to the arena */
+    AddBox(w, (Vector3){ 26, 11.5f, 2 }, (Vector3){ 1.2f, 11.5f, 1.2f },
+           MAT_PLASTIC, 13, false);                              /* mast */
+    AddBox(w, (Vector3){ 18, 22.6f, 2 }, (Vector3){ 9, 0.4f, 1 },
+           MAT_PLASTIC, 13, false);                              /* jib  */
+    AddBox(w, (Vector3){ 21, 8.75f, -2 }, (Vector3){ 1.5f, 0.25f, 1.5f },
+           MAT_PLASTIC, 12, false);
+    AddBox(w, (Vector3){ 24, 10.75f, 4 }, (Vector3){ 1.5f, 0.25f, 1.5f },
+           MAT_PLASTIC, 12, false);
+    AddBox(w, (Vector3){ 21.5f, 12.75f, -1 }, (Vector3){ 1.5f, 0.25f, 1.5f },
+           MAT_PLASTIC, 12, false);
+    AddBox(w, (Vector3){ 18.5f, 14.25f, -3 }, (Vector3){ 1.5f, 0.25f, 1.5f },
+           MAT_PLASTIC, 12, false);
+
+    /* the boss arena: the deck under the jib, and the clutch (winch) */
+    AddBox(w, (Vector3){ 16, 15.5f, 2 }, (Vector3){ 8, 0.25f, 5 },
+           MAT_PLASTIC, 12, false);
+    AddBox(w, (Vector3){ 22, 16.55f, 2 }, (Vector3){ 1, 0.55f, 1.4f },
+           MAT_PLASTIC, 13, false);                            /* winch */
+
+    /* Captain Snaphook: anchor above the arena, cable down to just
+     * clear the deck at the low pass; the cargo's sweep is the thing
+     * you dodge */
+    w->hasBoss = true;
+    w->boss = (Snaphook){
+        .anchor = (Vector3){ 16, 22.85f, 2 },
+        .clutchPos = (Vector3){ 22, 17.1f, 2 },
+        .cargoPos = (Vector3){ 16, 22.85f - SNAPHOOK_CABLE_LEN, 2 },
+        .prevCargoPos = (Vector3){ 16, 22.85f - SNAPHOOK_CABLE_LEN, 2 },
+    };
+
+    /* the metal hat: ride the magnet, turn her weapon into a grapple */
+    w->hatPos = (Vector3){ 13, 6.55f, 2 };
+    w->hatCollected = false;
+
+    /* a beat cop and two gang-bots hold the dock */
+    AddCop(w, (Vector3){ -22, 0.55f, 0 }, (Vector2){ 1, 0 }, 5.0f);
+    AddGang(w, (Vector3){ -18, 0.55f, 5 });
+    AddGang(w, (Vector3){ -26, 0.55f, -2 });
+
+    /* Platinum Charge: the climb */
+    Vector3 cellPos[] = {
+        { -24, 0.9f, 2 }, { -17, 0.9f, -1 },                    /* dock    */
+        { -4, 1.6f, 2 },                                        /* ferry   */
+        { 5, 3.0f, 2 }, { 9, 5.0f, 2 }, { 13, 7.0f, 2 },        /* island  */
+        { 17, 9.0f, 2 }, { 21.5f, 11.2f, -2 },                  /* steps   */
+        { 12, 16.9f, 5 },                                       /* arena   */
+    };
+    for (int i = 0; i < 9; i++) {
+        ChargeCell *c = &w->cells[w->cellCount++];
+        c->pos = cellPos[i];
+        c->collected = false;
+        c->bobPhase = (float)i * 0.75f;
+    }
+
+    /* Lost Bots: the dock straggler, the island lookout, the arena */
+    w->bots[w->botCount++] = (LostBot){ { -12, 0.6f, 6 }, false, false, 8, 0 };
+    w->bots[w->botCount++] = (LostBot){ { 9, 4.3f, 2 }, false, false, 9, 0 };
+    w->bots[w->botCount++] = (LostBot){ { 12, 16.35f, 5 }, false, false, 10, 0 };
+}
+
 void WorldInit(World *w, LevelId level)
 {
     memset(w, 0, sizeof(*w));
@@ -354,6 +447,7 @@ void WorldInit(World *w, LevelId level)
     switch (level) {
     case LEVEL_BOARDWALK: BuildBoardwalk(w); break;
     case LEVEL_WAREHOUSE: BuildWarehouse(w); break;
+    case LEVEL_HARBOR:    BuildHarbor(w); break;
     case LEVEL_CANTINA:
     default:              BuildCantina(w); break;
     }

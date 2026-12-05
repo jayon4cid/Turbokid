@@ -77,6 +77,23 @@ scheduled as the project's final task — see docs/CONTROLLER.md).
 - **Layout**: two floors with a pit, a crate staircase, a high shelf,
   2 foremen + 2 gang-bots, 8 Charge cells, 3 Lost Bots, 2 stashes.
 
+**Act 2, District 3 — The Harbor**
+
+- A vertical climb: container-stacks staircase (2 m rises — honest
+  jumps, skid-boost rewarded), crane service steps, and rubber-duck
+  ferries working the open water between dock and island.
+- **BOSS — Captain Snaphook**: a decommissioned magnet-crane who arms
+  herself with cargo. Her container swings on a kinematic pendulum
+  over the arena deck — dodge the low pass, then run to the clutch
+  (winch) while the cargo is far and spin it. Three clutch hits and
+  she lets go. The clutch light tells you when the window is open.
+- **The metal hat** (optional, on the container island): her magnet
+  grabs a hatted Pixel and flings him along the cargo's arc at 1.6x —
+  the fight's hazard becomes a grappling tool.
+- **Boss deaths don't undo the climb**: vertical checkpoints — fall in
+  the fight and you respawn on the arena, not at the dock.
+- 9 Charge cells, 3 Lost Bots, a beat cop and two gang-bots on the dock.
+
 ## Art direction (from reference boards)
 
 - **Bots**: white chassis, bold accents (red boots, blue face glow),
@@ -93,8 +110,9 @@ scheduled as the project's final task — see docs/CONTROLLER.md).
    rescues, level flow ✅
 3. The Warehouse District — stealth-platforming gauntlet, contraband
    plush, moving platforms, foremen ✅
-4. The Neon Mile — rhythm level, jump timing on the beat, strobe lights
-5. The Harbor — vertical climb, **Captain Snaphook** (pendulum-cargo boss)
+4. The Harbor — vertical climb, **Captain Snaphook** (pendulum-cargo
+   boss, metal-hat grapple) ✅
+5. The Neon Mile — rhythm level, jump timing on the beat, strobe lights
 6. The Chop Shop — take it over; the Mansion as a physics garden
 7. Marisol on the golden statue (collapsing-arena boss)
 8. Acts 3–4 — decayed district revisits, the Board, the Marionette,

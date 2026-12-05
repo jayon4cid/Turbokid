@@ -585,6 +585,164 @@ static void TestDistrictPersistence(void)
     WorldFree(&w);
 }
 
+/* ------------------------------------------------------------------
+ * THE HARBOR - the vertical climb and Captain Snaphook's set-piece.
+ * ------------------------------------------------------------------ */
+static void TestHarborBuild(void)
+{
+    printf("[the Harbor - crane climb, duck ferries, the captain]\n");
+    World w; WorldInit(&w, LEVEL_HARBOR);
+    CHECK(w.hasBoss && !w.boss.defeated, "Captain Snaphook waits at the top");
+    CHECK(w.platCount == 2, "two rubber-duck ferries work the water");
+    CHECK(w.boxCount > 10, "dock, island, crane, and arena are built");
+    CHECK(w.cellCount == 9, "nine Charge cells mark the climb");
+    CHECK(w.botCount == 3, "three Lost Bots on the Harbor");
+    CHECK(!w.hatCollected
+          && fabsf(w.hatPos.x - 13.0f) < 0.1f
+          && fabsf(w.hatPos.y - 6.55f) < 0.1f,
+          "the metal hat hides on the container island");
+    WorldFree(&w);
+}
+
+static void TestDuckFerry(void)
+{
+    printf("[duck ferries - they actually cross]\n");
+    World w; WorldInit(&w, LEVEL_HARBOR);
+    Player p; PlayerInit(&p, &w);
+    CameraRig cam; CameraInit(&cam, &p);
+    float x0 = w.platforms[0].pos.x;
+    RunFrames(&p, &w, &cam, NoInput(), (int)(1.0f / SIM_DT));
+    CHECK(fabsf(w.platforms[0].pos.x - x0) > 0.5f,
+          "the crossing ferry travels the harbor");
+    WorldFree(&w);
+}
+
+static void TestSnaphookPendulum(void)
+{
+    printf("[the cargo pendulum - a readable rhythm]\n");
+    World w; WorldInit(&w, LEVEL_HARBOR);
+    Player p; PlayerInit(&p, &w);
+    CameraRig cam; CameraInit(&cam, &p);
+
+    /* the sweep is kinematic and deterministic from the sim clock */
+    p.pos = (Vector3){ -28, 1.0f, 2 };          /* safe on the dock */
+    p.vel = (Vector3){ 0, 0, 0 };
+    w.time = 1.25f;                             /* a quarter period */
+    RunFrames(&p, &w, &cam, NoInput(), 2);
+    CHECK(w.boss.cargoPos.x > 19.0f,
+          "the cargo swings far to one side");
+    w.time = 3.75f;                             /* three quarters   */
+    RunFrames(&p, &w, &cam, NoInput(), 2);
+    CHECK(w.boss.cargoPos.x < 13.0f,
+          "and far to the other");
+    WorldFree(&w);
+}
+
+/* stand Pixel on the arena deck, ready for the fight.
+ * z = 5.5 is off the cargo's lane (it sweeps z = 2 ± 1.2): the safe
+ * spot to wait out a cooldown without the magnet interfering */
+static void ArenaStandZ(Player *p, World *w, float x, float z)
+{
+    p->pos = (Vector3){ x, 16.15f, z };
+    p->vel = (Vector3){ 0, 0, 0 };
+    p->grounded = true;
+}
+
+static void ArenaStand(Player *p, World *w, float x)
+{
+    ArenaStandZ(p, w, x, 2.0f);
+}
+
+static void TestCargoKnockback(void)
+{
+    printf("[the magnet's low pass - expressive, never punitive]\n");
+    World w; WorldInit(&w, LEVEL_HARBOR);
+    Player p; PlayerInit(&p, &w);
+    CameraRig cam; CameraInit(&cam, &p);
+
+    ArenaStand(&p, &w, 17.6f);
+    w.time = 0.0f;      /* cargo dead center, sweeping toward +x */
+    RunFrames(&p, &w, &cam, NoInput(), 2);
+    CHECK(p.vel.x > 8.0f && p.landRecover > 0.0f,
+          "cargo contact knocks Pixel back with a stagger");
+    WorldFree(&w);
+}
+
+static void TestClutchGate(void)
+{
+    printf("[the clutch - exposed only when the cargo is far]\n");
+    World w; WorldInit(&w, LEVEL_HARBOR);
+    Player p; PlayerInit(&p, &w);
+    CameraRig cam; CameraInit(&cam, &p);
+
+    ArenaStand(&p, &w, 20.7f);              /* beside the winch */
+
+    /* cargo near the winch: the clutch is shielded. The cargo's low
+     * pass DOES reach the winch - standing there as it arrives is the
+     * fight's punishment - so re-seat Pixel after the settle */
+    w.time = 1.25f;
+    PressSpin(&p, &w, &cam, (int)(0.6f / SIM_DT));
+    CHECK(w.boss.hits == 0,
+          "no clutch hit while the cargo shields it");
+
+    /* the rhythm: drain the contact cooldown out of the cargo's lane,
+     * then step in and chase the swing */
+    ArenaStandZ(&p, &w, 20.7f, 5.5f);
+    RunFrames(&p, &w, &cam, NoInput(), (int)(1.2f / SIM_DT));
+    ArenaStand(&p, &w, 20.7f);
+    w.time = 3.75f;
+    PressSpin(&p, &w, &cam, (int)(0.6f / SIM_DT));
+    CHECK(w.boss.hits == 1,
+          "a spin lands when the cargo swings away");
+    WorldFree(&w);
+}
+
+static void TestSnaphookDefeat(void)
+{
+    printf("[three clutch spins - she finally lets go]\n");
+    World w; WorldInit(&w, LEVEL_HARBOR);
+    Player p; PlayerInit(&p, &w);
+    CameraRig cam; CameraInit(&cam, &p);
+
+    for (int i = 0; i < 3; i++) {
+        /* drain out of the cargo's lane, then step in to spin */
+        ArenaStandZ(&p, &w, 20.7f, 5.5f);
+        RunFrames(&p, &w, &cam, NoInput(), (int)(1.2f / SIM_DT));
+        ArenaStand(&p, &w, 20.7f);
+        w.time = 3.75f;
+        PressSpin(&p, &w, &cam, (int)(0.6f / SIM_DT));
+    }
+    CHECK(w.boss.hits == 3 && w.boss.defeated,
+          "three clutch spins defeat Captain Snaphook");
+    CHECK(w.actBanner, "defeating the boss raises the district banner");
+    WorldFree(&w);
+}
+
+static void TestHatGrapple(void)
+{
+    printf("[the metal hat - her weapon becomes your grapple]\n");
+    World w; WorldInit(&w, LEVEL_HARBOR);
+    Player p; PlayerInit(&p, &w);
+    CameraRig cam; CameraInit(&cam, &p);
+
+    /* the pickup: a touch, and it's yours */
+    p.pos = w.hatPos;
+    p.vel = (Vector3){ 0, 0, 0 };
+    RunFrames(&p, &w, &cam, NoInput(), 3);
+    CHECK(w.hatCollected, "the metal hat is a real pickup");
+
+    /* hatted, cargo contact flings Pixel along the cargo's arc.
+     * Reset the clock, then give one far-away frame for cargoVel to
+     * re-sync (a time jump makes the one-step derivative garbage) */
+    w.time = 0.0f;
+    RunFrames(&p, &w, &cam, NoInput(), 1);
+    ArenaStand(&p, &w, 17.6f);
+    RunFrames(&p, &w, &cam, NoInput(), 2);
+    CHECK(p.vel.x > 10.0f && p.landRecover == 0.0f,
+          "the magnet grabs a hatted Pixel: no stagger, pure fling");
+    WorldFree(&w);
+}
+
 int main(void)
 {
     printf("PLATINUM feel-contract tests (sim @ %.0f Hz)\n", SIM_HZ);
@@ -608,6 +766,13 @@ int main(void)
     TestPlatformCarry();
     TestPlushStash();
     TestDistrictPersistence();
+    TestHarborBuild();
+    TestDuckFerry();
+    TestSnaphookPendulum();
+    TestCargoKnockback();
+    TestClutchGate();
+    TestSnaphookDefeat();
+    TestHatGrapple();
 
     printf("\n%s (%d failures)\n", g_fail ? "SOME TESTS FAILED" : "ALL TESTS PASSED",
            g_fail);

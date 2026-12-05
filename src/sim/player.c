@@ -491,10 +491,25 @@ void SimStep(Player *p, World *w, const Input *in, float dt)
     }
 
     /* ---------------- the underworld reacts: cops, gangs, claws ----- */
+    /* the metal hat: optional, but it flips the Harbor fight */
+    if (!w->hatCollected
+        && fabsf(p->pos.x - w->hatPos.x) < 1.2f
+        && fabsf(p->pos.z - w->hatPos.z) < 1.2f
+        && fabsf(p->pos.y - w->hatPos.y) < 1.6f) {
+        w->hatCollected = true;
+        p->faceMood = fminf(1.0f, p->faceMood + 0.2f);
+        w->shakeImpulse += 0.15f;
+    }
+
     ActorsUpdate(p, w, in, dt);
 
-    /* the district banner: every bot found is a district claimed */
-    if (w->botCount > 0 && w->botsRescued >= w->botCount) w->actBanner = true;
+    /* the district banner: bots claim a district; a boss claims it
+     * the hard way */
+    if (w->hasBoss) {
+        if (w->boss.defeated) w->actBanner = true;
+    } else if (w->botCount > 0 && w->botsRescued >= w->botCount) {
+        w->actBanner = true;
+    }
 
     /* Chico-Chip dreams out loud */
     w->chico.lineTimer -= dt;

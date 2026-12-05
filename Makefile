@@ -19,7 +19,7 @@ else
   LDLIBS := -lraylib -lopengl32 -lgdi32 -lwinmm -lws2_32
 endif
 
-SIM_SRC := src/sim/player.c src/sim/camera.c src/sim/world.c src/sim/actors.c
+SIM_SRC := src/sim/player.c src/sim/camera.c src/sim/world.c src/sim/actors.c src/sim/boss.c
 GAME_SRC := src/main.c src/gfx/render.c $(SIM_SRC)
 
 .PHONY: all check clean run

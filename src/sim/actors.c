@@ -230,11 +230,14 @@ void ActorsUpdate(Player *p, World *w, const Input *in, float dt)
     UpdateCops(p, w, dt);
     UpdateGangs(p, w, in, dt);
     UpdateClaws(p, w, dt);
+    BossUpdate(p, w, dt);
 
-    /* progress checkpoints: the fall forgives, generously */
+    /* progress checkpoints: the fall forgives, generously. Vertical
+     * climbs count too, or boss-arena deaths would undo the climb */
     if (p->grounded
         && (p->pos.x > w->checkpoint.x + 15.0f
-            || p->pos.z > w->checkpoint.z + 15.0f)) {
+            || p->pos.z > w->checkpoint.z + 15.0f
+            || p->pos.y > w->checkpoint.y + 6.0f)) {
         w->checkpoint = (Vector3){ p->pos.x, p->pos.y + 0.5f, p->pos.z };
     }
 }

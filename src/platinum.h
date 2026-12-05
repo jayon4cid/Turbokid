@@ -89,6 +89,25 @@ static const float MATERIAL_FRICTION[MAT_COUNT] = {
 #define DENT_WOBBLE             0.55f   /* each dent: angular lean noise  */
 #define OVERCHARGE_DROP_TO      1.0f    /* after Overcharge, drop to 1.0x */
 
+/* Captain Snaphook: the Harbor boss, a decommissioned magnet-crane.
+ * Her cargo swings on a kinematic pendulum over the arena deck: a
+ * readable rhythm to dodge, then punish. The clutch (winch) is only
+ * exposed while the cargo is far away. The metal hat (optional
+ * collectible) makes her magnet grab Pixel - the fight's hazard
+ * becomes a grappling tool. */
+#define SNAPHOOK_CABLE_LEN      6.0f    /* meters of hanging cable       */
+#define SNAPHOOK_SWING_AMPL     1.15f   /* rad, ~66 degrees              */
+#define SNAPHOOK_SWING_PERIOD   5.0f    /* seconds per full sweep        */
+#define SNAPHOOK_HITS           3       /* clutch spins to defeat her    */
+#define SNAPHOOK_KNOCKBACK      14.0f   /* cargo hit: m/s, expressive    */
+#define SNAPHOOK_CATCH_RADIUS   2.2f    /* cargo vs Pixel, horizontal    */
+#define SNAPHOOK_CATCH_HEIGHT   2.0f    /* cargo vs Pixel, vertical      */
+#define SNAPHOOK_CLUTCH_RADIUS  2.4f    /* spin reach at the winch       */
+#define SNAPHOOK_CLUTCH_CLEAR   5.0f    /* cargo must be this far away   */
+#define SNAPHOOK_HIT_COOLDOWN   1.0f    /* one clutch hit per window     */
+#define HAT_GRAB_RADIUS         3.4f    /* the magnet's reach            */
+#define HAT_FLING_MULT          1.6f    /* grapple: ride the cargo's arc */
+
 /* Chassis size. Pixel is small, chunky, readable.                    */
 #define PIXEL_HALF_X            0.35f
 #define PIXEL_HALF_Y            0.40f
@@ -288,6 +307,20 @@ typedef struct {
     Vector3 prevPos;
 } MovingPlatform;
 
+/* Captain Snaphook: the Harbor boss set-piece. Kinematic pendulum,
+ * deterministic from World.time - every run reads the same rhythm.   */
+typedef struct {
+    Vector3 anchor;             /* where the cable hangs from the jib    */
+    Vector3 clutchPos;         /* the winch on the arena deck            */
+    Vector3 cargoPos;          /* sim-maintained cargo center            */
+    Vector3 prevCargoPos;      /* for cargo velocity (the grapple ride)  */
+    Vector3 cargoVel;          /* sim-maintained, horizontal sweep speed */
+    int     hits;              /* clutch spins landed                    */
+    float   hitCooldown;       /* gates cargo hits AND clutch hits       */
+    float   clutchFlash;      /* vulnerability readout timer            */
+    bool    defeated;
+} Snaphook;
+
 typedef struct {
     Vector3 pos;                /* cartridge with a heart of gold        */
     int     lineIdx;            /* current dream being dreamt out loud   */
@@ -315,6 +348,7 @@ typedef enum {
     LEVEL_CANTINA = 0,
     LEVEL_BOARDWALK,
     LEVEL_WAREHOUSE,
+    LEVEL_HARBOR,
     LEVEL_COUNT
 } LevelId;
 
@@ -329,6 +363,10 @@ typedef struct {
     ClawMachine *claws;     int clawCount;
     MovingPlatform *platforms; int platCount;
     Box        *platBoxes;      /* parallel colliders, sim-maintained  */
+    Snaphook   boss;            /* the Harbor set-piece (hasBoss)      */
+    bool       hasBoss;
+    Vector3    hatPos;          /* the metal hat: hazard into grapple  */
+    bool       hatCollected;
 
     LevelId level;
     float   time;               /* sim clock for platform loops           */
@@ -359,6 +397,7 @@ void WorldFree(World *w);
 void PlayerInit(Player *p, const World *w);
 void SimStep(Player *p, World *w, const Input *in, float dt);
 void ActorsUpdate(Player *p, World *w, const Input *in, float dt);
+void BossUpdate(Player *p, World *w, float dt);
 void CameraStep(CameraRig *cam, const Player *p, World *w,
                 const Input *in, float dt);
 void CameraInit(CameraRig *cam, const Player *p);
