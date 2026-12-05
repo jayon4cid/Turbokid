@@ -422,6 +422,7 @@ void SimStep(Player *p, World *w, const Input *in, float dt)
     for (int i = 0; i < w->botCount; i++) {
         LostBot *b = &w->bots[i];
         if (b->rescued) { b->cheerPhase += dt * 6.0f; continue; }
+        if (b->hidden) continue;      /* captive: crack the claw first */
         float dx = p->pos.x - b->pos.x, dz = p->pos.z - b->pos.z;
         float dy = p->pos.y - b->pos.y;
         if (dx * dx + dz * dz < 1.6f * 1.6f && fabsf(dy) < 1.6f) {
@@ -433,6 +434,9 @@ void SimStep(Player *p, World *w, const Input *in, float dt)
             if (p->dents > 0) p->dents--;
         }
     }
+
+    /* ---------------- the underworld reacts: cops, gangs, claws ----- */
+    ActorsUpdate(p, w, in, dt);
 
     /* Chico-Chip dreams out loud */
     w->chico.lineTimer -= dt;

@@ -25,6 +25,7 @@ static const Color PAL[] = {
     [6] = { 255,  82,  82, 255 },   /* spring-pad rubber red         */
     [7] = { 184, 129,  82, 255 },   /* crate cardboard               */
     [8] = { 240, 238, 230, 255 },   /* porcelain bone                */
+    [9] = { 190, 232, 250, 255 },   /* claw-machine glass            */
 };
 #define PAL_SIZE (int)(sizeof(PAL) / sizeof(PAL[0]))
 
@@ -51,11 +52,17 @@ static void DrawAABB(Vector3 pos, Vector3 half, Color c)
     DrawCube(pos, half.x * 2.0f, half.y * 2.0f, half.z * 2.0f, c);
 }
 
-static const char *ChicoLines[] = {
+static const char *ChicoLinesCantina[] = {
     "CHICO-CHIP: Pixel! Mi amigo! The sink again? The sink is a trap, hermano.",
     "CHICO-CHIP: I dreamt of a penthouse. With a tiger-bot. A LITTLE one.",
     "CHICO-CHIP: You, me, the good life. All I ask is a little shot.",
     "CHICO-CHIP: That case last night... we could be SOMEBODY, Pixel.",
+};
+static const char *ChicoLinesBoardwalk[] = {
+    "CHICO-CHIP: The Boardwalk! These claw machines are FULL of merchandise...",
+    "CHICO-CHIP: Nobody ever asks where the prizes come from, hermano.",
+    "CHICO-CHIP: When they put their hands up... that's on you. Not me.",
+    "CHICO-CHIP: A penthouse. A tiger-bot. We're close, I can FEEL it.",
 };
 #define CHICO_LINE_COUNT 4
 
@@ -136,6 +143,108 @@ static void DrawPixelBot(const Player *p)
     }
 }
 
+static void DrawCop(const Cop *c)
+{
+    bool stunned = c->state == COP_STUNNED;
+    Color body = stunned ? (Color){ 160, 168, 190, 255 } : (Color){ 244, 244, 248, 255 };
+    Vector3 pos = c->pos;
+    float bob = (c->state == COP_PATROL) ? fabsf(sinf(c->walkPhase)) * 0.06f : 0.0f;
+    pos.y += bob;
+    DrawCube(pos, 0.55f, 0.7f, 0.55f, body);
+    DrawCube(Vector3Add(pos, (Vector3){ 0, 0.46f, 0 }), 0.5f, 0.16f, 0.5f,
+             (Color){ 40, 54, 110, 255 });                       /* cap  */
+    DrawCube(Vector3Add(pos, (Vector3){ 0, 0.2f, 0.26f }), 0.36f, 0.12f, 0.02f,
+             (Color){ 30, 40, 80, 255 });                        /* visor*/
+    if (stunned) {
+        float a = (float)GetTime() * 6.0f;
+        DrawCube(Vector3Add(pos, (Vector3){ cosf(a) * 0.3f, 0.9f, sinf(a) * 0.3f }),
+                 0.1f, 0.1f, 0.1f, (Color){ 255, 220, 90, 255 });
+    }
+}
+
+static void DrawGang(const GangBot *g)
+{
+    Vector3 pos = g->pos;
+    Color body = (Color){ 244, 244, 248, 255 };
+    Color accent = (Color){ 148, 84, 211, 255 };                 /* purple */
+    float crouch = 1.0f;
+
+    if (g->state == GANG_SURRENDERED) {
+        crouch = 0.62f;                                          /* hands up-ish */
+        accent = (Color){ 255, 200, 90, 255 };
+    } else if (g->state == GANG_SPARED) {
+        accent = (Color){ 120, 230, 160, 255 };
+    } else if (g->state == GANG_ZAPPED) {
+        DrawCube((Vector3){ g->pos.x, 0.03f, g->pos.z }, 0.8f, 0.04f, 0.8f,
+                 (Color){ 50, 40, 40, 255 });                    /* scorch */
+        return;
+    }
+
+    DrawCube((Vector3){ pos.x, pos.y - (1.0f - crouch) * 0.35f, pos.z },
+             0.5f, 0.65f * crouch, 0.5f, body);
+    DrawCube((Vector3){ pos.x, pos.y + 0.44f * crouch, pos.z },
+             0.12f, 0.22f, 0.12f, accent);                       /* mohawk */
+    Color eye = (g->state == GANG_HOSTILE) ? (Color){ 255, 70, 70, 255 }
+                                           : (Color){ 20, 24, 38, 255 };
+    float eyeY = pos.y + 0.18f * crouch;
+    DrawCube((Vector3){ pos.x - 0.1f, eyeY, pos.z + 0.26f }, 0.07f, 0.07f, 0.02f, eye);
+    DrawCube((Vector3){ pos.x + 0.1f, eyeY, pos.z + 0.26f }, 0.07f, 0.07f, 0.02f, eye);
+}
+
+static void DrawClaw(const ClawMachine *m)
+{
+    Vector3 pos = m->pos;
+    if (m->shakeT > 0.0f) {
+        pos.x += sinf(m->shakeT * 60.0f) * 0.05f;
+    }
+    float h = m->opened ? 0.6f : 1.2f;
+    DrawCube(pos, 1.0f, h, 0.7f, PAL[9]);
+    DrawCubeWires(pos, 1.0f, h, 0.7f,
+                  m->opened ? (Color){ 120, 120, 130, 255 }
+                            : (Color){ 70, 130, 170, 255 });
+    DrawCube(Vector3Add(pos, (Vector3){ 0, 0.3f, 0.37f }), 0.5f, 0.3f, 0.02f,
+             (Color){ 20, 30, 50, 255 });                        /* screen */
+    if (!m->opened) {
+        /* the claw arm and the captive bot inside */
+        DrawCube(Vector3Add(pos, (Vector3){ 0, 0.55f, 0 }), 0.08f, 0.6f, 0.08f,
+                 (Color){ 90, 90, 100, 255 });
+        DrawCube(Vector3Add(pos, (Vector3){ -0.25f, 0.35f, 0 }), 0.5f, 0.35f, 0.4f,
+                 (Color){ 150, 150, 160, 255 });
+    } else {
+        DrawCube(Vector3Add(pos, (Vector3){ 0, 0.75f, 0 }), 1.1f, 0.12f, 0.8f,
+                 (Color){ 255, 90, 90, 255 });                   /* popped lid */
+    }
+}
+
+static void DrawFerrisWheel(float time)
+{
+    /* pure decoration: the toybox skyline needs a landmark */
+    Vector3 center = { 47.0f, 8.0f, -12.0f };
+    float R = 6.0f;
+    float spin = time * 0.25f;
+
+    for (int i = 0; i < 12; i++) {
+        float a = spin + (float)i / 12.0f * 6.2831f;
+        DrawCube(Vector3Add(center, (Vector3){ cosf(a) * R, sinf(a) * R, 0 }),
+                 0.5f, 0.5f, 0.5f, (Color){ 255, 120, 160, 255 });
+    }
+    for (int i = 0; i < 4; i++) {
+        float a = spin + (float)i / 4.0f * 3.1416f;
+        Vector3 mid = Vector3Add(center,
+            (Vector3){ cosf(a) * R * 0.5f, sinf(a) * R * 0.5f, 0 });
+        DrawCube(mid, (float)fabsf(cosf(a)) * R + 0.1f,
+                 (float)fabsf(sinf(a)) * R + 0.1f, 0.15f,
+                 (Color){ 255, 220, 120, 255 });
+    }
+    for (int i = 0; i < 8; i++) {
+        float a = spin + (float)i / 8.0f * 6.2831f;
+        DrawCube(Vector3Add(center, (Vector3){ cosf(a) * R, sinf(a) * R - 0.5f, 0 }),
+                 0.4f, 0.5f, 0.4f,
+                 (Color){ (unsigned char)(120 + i * 15), 210, 255, 255 });
+    }
+    DrawCube(center, 0.8f, 0.8f, 0.8f, (Color){ 90, 90, 110, 255 });
+}
+
 static void DrawDomino(const Domino *d)
 {
     if (d->state == DOMINO_STATE_IDLE) {
@@ -180,6 +289,11 @@ static void DrawWorld3D(const World *w, const Player *p)
 
     for (int i = 0; i < w->dominoCount; i++) DrawDomino(&w->dominoes[i]);
 
+    for (int i = 0; i < w->copCount; i++) DrawCop(&w->cops[i]);
+    for (int i = 0; i < w->gangCount; i++) DrawGang(&w->gangBots[i]);
+    for (int i = 0; i < w->clawCount; i++) DrawClaw(&w->claws[i]);
+    if (w->level == LEVEL_BOARDWALK) DrawFerrisWheel((float)GetTime());
+
     /* Platinum Charge: ultra-dense energy cells, glowing, greedy */
     for (int i = 0; i < w->cellCount; i++) {
         const ChargeCell *c = &w->cells[i];
@@ -194,6 +308,7 @@ static void DrawWorld3D(const World *w, const Player *p)
     /* Lost Bots: little castaways, cheering when rescued */
     for (int i = 0; i < w->botCount; i++) {
         const LostBot *b = &w->bots[i];
+        if (b->hidden) continue;                     /* captive in a claw */
         Color body = b->rescued ? (Color){ 120, 230, 160, 255 }
                                 : (Color){ 150, 150, 160, 255 };
         float hop = b->rescued ? fabsf(sinf(b->cheerPhase)) * 0.25f : 0.0f;
@@ -245,6 +360,14 @@ static void DrawHUD(const World *w, const Player *p, const CameraRig *cam,
                          (Color){ 20, 26, 44, 200 });
     DrawText(TextFormat("LOST BOTS  %d / %d", w->botsRescued, w->botCount),
              34, 94, 22, (Color){ 150, 240, 190, 255 });
+
+    /* the moral ledger: spare or zap, it remembers */
+    DrawRectangleRounded((Rectangle){ 20, 138, 240, 40 }, 0.5f, 8,
+                         (Color){ 20, 26, 44, 200 });
+    DrawText(TextFormat("SPARED %d   ZAPPED %d", w->mercies, w->zaps),
+             34, 147, 20,
+             w->mercies >= w->zaps ? (Color){ 150, 240, 190, 255 }
+                                   : (Color){ 255, 150, 150, 255 });
 
     /* Pixel's face-screen in the HUD: the mood mirror */
     {
@@ -300,23 +423,45 @@ static void DrawHUD(const World *w, const Player *p, const CameraRig *cam,
         }
     }
 
-    /* Chico-Chip, dreaming out loud */
+    /* Chico-Chip, dreaming out loud (his dreams get bigger each act) */
     {
-        const char *line = ChicoLines[w->chico.lineIdx % CHICO_LINE_COUNT];
+        const char *line = (w->level == LEVEL_BOARDWALK)
+            ? ChicoLinesBoardwalk[w->chico.lineIdx % CHICO_LINE_COUNT]
+            : ChicoLinesCantina[w->chico.lineIdx % CHICO_LINE_COUNT];
         int tw = MeasureText(line, 20);
-        DrawRectangleRounded((Rectangle){ (float)sw / 2 - tw / 2 - 16, 100,
+        DrawRectangleRounded((Rectangle){ (float)sw / 2 - tw / 2 - 16, 156,
             (float)tw + 32, 40 }, 0.4f, 8, (Color){ 30, 44, 74, 190 });
-        DrawText(line, sw / 2 - tw / 2, 111, 20, (Color){ 170, 214, 255, 255 });
+        DrawText(line, sw / 2 - tw / 2, 167, 20, (Color){ 170, 214, 255, 255 });
     }
 
-    /* act banner: both bots rescued */
+    /* the mercy window: spare or zap, right now */
+    if (w->mercyPromptBot >= 0) {
+        const char *t1 = "Q  SPARE          F  ZAP";
+        int tw = MeasureText(t1, 30);
+        DrawRectangleRounded((Rectangle){ (float)sw / 2 - tw / 2 - 24,
+            (float)shh / 2 + 60, (float)tw + 48, 56 }, 0.4f, 8,
+            (Color){ 40, 30, 70, 220 });
+        DrawText(t1, sw / 2 - tw / 2, (int)(shh / 2 + 74), 30,
+                 (Color){ 255, 230, 150, 255 });
+    }
+
+    /* district banner: the climb continues */
     if (w->botCount > 0 && w->botsRescued >= w->botCount) {
-        const char *t1 = "ACT 1 COMPLETE";
-        const char *t2 = "The Climb awaits. Chico is right: you could be SOMEBODY.";
+        const char *t1 = (w->level == LEVEL_BOARDWALK)
+            ? "THE BOARDWALK IS YOURS"
+            : "ACT 1 COMPLETE";
+        const char *t2 = (w->level == LEVEL_BOARDWALK)
+            ? "Word spreads. The Chop Shop is watching. ENTER: next district soon."
+            : "The Climb awaits. ENTER: THE BOARDWALK";
+        const char *t3 = (w->level == LEVEL_BOARDWALK)
+            ? "(The Warehouse District approaches...)" : "";
         int w1 = MeasureText(t1, 56), w2 = MeasureText(t2, 24);
-        DrawRectangle(0, shh / 2 - 90, sw, 170, (Color){ 10, 14, 30, 160 });
-        DrawText(t1, sw / 2 - w1 / 2, shh / 2 - 70, 56, (Color){ 255, 226, 120, 255 });
-        DrawText(t2, sw / 2 - w2 / 2, shh / 2 + 10, 24, (Color){ 200, 230, 255, 255 });
+        int w3 = t3[0] ? MeasureText(t3, 20) : 0;
+        DrawRectangle(0, shh / 2 - 100, sw, 200, (Color){ 10, 14, 30, 160 });
+        DrawText(t1, sw / 2 - w1 / 2, shh / 2 - 80, 56, (Color){ 255, 226, 120, 255 });
+        DrawText(t2, sw / 2 - w2 / 2, shh / 2 + 4, 24, (Color){ 200, 230, 255, 255 });
+        if (t3[0]) DrawText(t3, sw / 2 - w3 / 2, shh / 2 + 44, 20,
+                            (Color){ 160, 180, 220, 255 });
     }
 
     if (debug) {

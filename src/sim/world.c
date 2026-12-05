@@ -9,7 +9,6 @@
 #include <stdlib.h>
 #include <string.h>
 
-/* Cantina layout (meters, y-up). Plaza top surface at y = 0. */
 static void AddBox(World *w, Vector3 c, Vector3 h, SurfaceMat m, int color,
                    bool springy)
 {
@@ -24,16 +23,36 @@ static void AddTrigger(World *w, Vector3 c, Vector3 h, TriggerId id)
     t->center = c; t->half = h; t->id = id; t->fired = false;
 }
 
-void WorldInit(World *w)
+static void AddCop(World *w, Vector3 home, Vector2 dir, float radius)
 {
-    memset(w, 0, sizeof(*w));
+    Cop *c = &w->cops[w->copCount++];
+    memset(c, 0, sizeof(*c));
+    c->pos = home; c->home = home;
+    c->patrolDir = dir; c->patrolRadius = radius;
+    c->state = COP_PATROL;
+}
 
-    w->boxes = calloc(64, sizeof(Box));
-    w->dominoes = calloc(16, sizeof(Domino));
-    w->cells = calloc(16, sizeof(ChargeCell));
-    w->bots = calloc(8, sizeof(LostBot));
-    w->triggers = calloc(16, sizeof(Trigger));
+static void AddGang(World *w, Vector3 home)
+{
+    GangBot *g = &w->gangBots[w->gangCount++];
+    memset(g, 0, sizeof(*g));
+    g->pos = home; g->home = home;
+    g->state = GANG_IDLE;
+}
 
+static void AddClaw(World *w, Vector3 pos)
+{
+    ClawMachine *m = &w->claws[w->clawCount++];
+    memset(m, 0, sizeof(*m));
+    m->pos = pos;
+}
+
+/* ------------------------------------------------------------------
+ * ACT 1 - Little Motorama: the alley behind El Fuego's Cantina.
+ * Plaza top surface at y = 0.
+ * ------------------------------------------------------------------ */
+static void BuildCantina(World *w)
+{
     w->spawn = (Vector3){ 0, 1.0f, -22.0f };
     w->checkpoint = w->spawn;
     w->chico.pos = (Vector3){ 2.2f, 0.55f, -20.0f };
@@ -111,8 +130,8 @@ void WorldInit(World *w)
     }
 
     /* ---------------- Lost Bots ------------------------------------ */
-    w->bots[w->botCount++] = (LostBot){ { -23, 3.6f, -5.8f }, false, 0, 0 };
-    w->bots[w->botCount++] = (LostBot){ { -16, 7.0f, -3 }, false, 1, 0 };
+    w->bots[w->botCount++] = (LostBot){ { -23, 3.6f, -5.8f }, false, false, 0, 0 };
+    w->bots[w->botCount++] = (LostBot){ { -16, 7.0f, -3 }, false, false, 1, 0 };
 
     /* ---------------- tutorial triggers ---------------------------- */
     AddTrigger(w, (Vector3){ 0, 1, -20 }, (Vector3){ 4, 2, 3 }, TRIGGER_MOVE);
@@ -123,10 +142,119 @@ void WorldInit(World *w)
     AddTrigger(w, (Vector3){ 22, 1, 4 }, (Vector3){ 4, 2, 6 }, TRIGGER_DASH);
 }
 
+/* ------------------------------------------------------------------
+ * ACT 2 - The Boardwalk: arcade claw machines that are actually
+ * smuggling operations, boardwalk cops on patrol, and the first rival
+ * gang-bots - every one of them a spare-or-zap choice.
+ * Pier deck top at y = 0, running along x, over the sea.
+ * ------------------------------------------------------------------ */
+static void BuildBoardwalk(World *w)
+{
+    w->spawn = (Vector3){ -38, 1.0f, 0 };
+    w->checkpoint = w->spawn;
+    w->chico.pos = (Vector3){ -36, 0.55f, 2.5f };
+    w->chico.lineTimer = 2.0f;
+
+    /* the pier deck */
+    AddBox(w, (Vector3){ 0, -0.25f, 0 }, (Vector3){ 42, 0.25f, 5 },
+           MAT_PLASTIC, 0, false);
+
+    /* under-pier posts (decor, but solid if you get down there) */
+    for (int i = 0; i < 11; i++) {
+        AddBox(w, (Vector3){ -38.0f + (float)i * 7.6f, -2.5f, 3.8f },
+               (Vector3){ 0.4f, 2.0f, 0.4f }, MAT_PLASTIC, 7, false);
+        AddBox(w, (Vector3){ -38.0f + (float)i * 7.6f, -2.5f, -3.8f },
+               (Vector3){ 0.4f, 2.0f, 0.4f }, MAT_PLASTIC, 7, false);
+    }
+
+    /* food stalls along the south rail; roofs are bonus platforms */
+    float stallX[4] = { -26, -10, 6, 22 };
+    for (int i = 0; i < 4; i++) {
+        AddBox(w, (Vector3){ stallX[i], 0.9f, 4.2f }, (Vector3){ 2.0f, 0.9f, 1.4f },
+               MAT_PLASTIC, 3, false);
+        AddBox(w, (Vector3){ stallX[i], 2.0f, 4.2f }, (Vector3){ 2.4f, 0.2f, 1.8f },
+               MAT_PLASTIC, 4 + (i % 2), false);
+    }
+
+    /* a spring to reach the roofs, one to reach the lookout perch */
+    AddBox(w, (Vector3){ -14, 0.2f, 1.5f }, (Vector3){ 1.3f, 0.2f, 1.3f },
+           MAT_RUBBER, 6, true);
+    AddBox(w, (Vector3){ 34, 0.2f, -1.5f }, (Vector3){ 1.3f, 0.2f, 1.3f },
+           MAT_RUBBER, 6, true);
+
+    /* plush drop-pillow at the wheel-end for a safe big fall */
+    AddBox(w, (Vector3){ 39, 0.3f, 2.5f }, (Vector3){ 2.5f, 0.3f, 1.8f },
+           MAT_PLUSH, 2, false);
+
+    /* the smuggling operation: arcade claw machines on the north rail */
+    AddClaw(w, (Vector3){ 6, 1.2f, -4.2f });
+    AddClaw(w, (Vector3){ 13, 1.2f, -4.2f });
+    for (int i = 0; i < w->clawCount; i++) {
+        ClawMachine *m = &w->claws[i];
+        Box glass = { m->pos, { 1.0f, 1.2f, 0.7f }, MAT_PLASTIC, 9, false, false, true };
+        w->boxes[w->boxCount++] = glass;
+    }
+
+    /* boardwalk cops: three beats along the deck */
+    AddCop(w, (Vector3){ -22, 0.55f, 0 }, (Vector2){ 1, 0 }, 6.0f);
+    AddCop(w, (Vector3){ 0, 0.55f, 0 }, (Vector2){ 1, 0 }, 7.0f);
+    AddCop(w, (Vector3){ 26, 0.55f, 0 }, (Vector2){ 1, 0 }, 6.0f);
+
+    /* rival gang-bots guarding the smuggling machines */
+    AddGang(w, (Vector3){ 4.5f, 0.55f, -3.0f });
+    AddGang(w, (Vector3){ 10.0f, 0.55f, -3.2f });
+    AddGang(w, (Vector3){ 15.5f, 0.55f, -3.0f });
+
+    /* Platinum Charge: the pier run */
+    Vector3 cellPos[] = {
+        { -32, 0.9f, 0 }, { -27, 0.9f, -1 }, { -21, 0.9f, 1 },
+        { -14, 3.1f, 4.2f },                                    /* stall roof  */
+        { -10, 0.9f, 0 }, { -3, 0.9f, -1 }, { 2, 0.9f, 1 },
+        { 34, 3.2f, -1.5f },                                    /* spring apex */
+    };
+    for (int i = 0; i < 8; i++) {
+        ChargeCell *c = &w->cells[w->cellCount++];
+        c->pos = cellPos[i];
+        c->collected = false;
+        c->bobPhase = (float)i * 0.9f;
+    }
+
+    /* Lost Bots: two held in the claw machines, one lookout at the end */
+    w->bots[w->botCount++] = (LostBot){ { 6, 1.0f, -4.2f }, false, true, 2, 0 };
+    w->bots[w->botCount++] = (LostBot){ { 13, 1.0f, -4.2f }, false, true, 3, 0 };
+    w->bots[w->botCount++] = (LostBot){ { 40.5f, 0.6f, 0 }, false, false, 4, 0 };
+
+    /* checkpoint trigger at mid-pier */
+    AddTrigger(w, (Vector3){ 0, 1, 0 }, (Vector3){ 2, 2, 6 }, TRIGGER_CHARGE);
+}
+
+void WorldInit(World *w, LevelId level)
+{
+    memset(w, 0, sizeof(*w));
+
+    w->level = level;
+    w->boxes = calloc(96, sizeof(Box));
+    w->dominoes = calloc(16, sizeof(Domino));
+    w->cells = calloc(16, sizeof(ChargeCell));
+    w->bots = calloc(8, sizeof(LostBot));
+    w->triggers = calloc(16, sizeof(Trigger));
+    w->cops = calloc(8, sizeof(Cop));
+    w->gangBots = calloc(8, sizeof(GangBot));
+    w->claws = calloc(4, sizeof(ClawMachine));
+    w->mercyPromptBot = -1;
+
+    switch (level) {
+    case LEVEL_BOARDWALK: BuildBoardwalk(w); break;
+    case LEVEL_CANTINA:
+    default:              BuildCantina(w); break;
+    }
+}
+
 void WorldFree(World *w)
 {
     free(w->boxes); free(w->dominoes); free(w->cells);
     free(w->bots); free(w->triggers);
+    free(w->cops); free(w->gangBots); free(w->claws);
     memset(w, 0, sizeof(*w));
 }
 

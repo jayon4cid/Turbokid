@@ -43,6 +43,10 @@ static Input GatherInput(const CameraRig *cam)
                      || (IsGamepadAvailable(0) && IsGamepadButtonDown(0, GAMEPAD_BUTTON_RIGHT_FACE_LEFT));
     in.spinPressed = IsKeyPressed(KEY_E)
                      || (IsGamepadAvailable(0) && IsGamepadButtonPressed(0, GAMEPAD_BUTTON_RIGHT_FACE_RIGHT));
+    in.sparePressed = IsKeyPressed(KEY_Q)
+                      || (IsGamepadAvailable(0) && IsGamepadButtonPressed(0, GAMEPAD_BUTTON_RIGHT_LEFT_1));
+    in.zapPressed = IsKeyPressed(KEY_F)
+                    || (IsGamepadAvailable(0) && IsGamepadButtonPressed(0, GAMEPAD_BUTTON_RIGHT_LEFT_2));
     return in;
 }
 
@@ -53,7 +57,7 @@ int main(void)
     SetTargetFPS(144);
 
     World world;
-    WorldInit(&world);
+    WorldInit(&world, LEVEL_CANTINA);
     Player pixel;
     PlayerInit(&pixel, &world);
     CameraRig cam;
@@ -62,12 +66,25 @@ int main(void)
 
     bool debug = false;
     float acc = 0.0f;
+    LevelId level = LEVEL_CANTINA;
 
     while (!WindowShouldClose()) {
         if (IsKeyPressed(KEY_F1)) debug = !debug;
         if (IsKeyPressed(KEY_R)) {
             pixel.pos = world.checkpoint;
             pixel.vel = (Vector3){ 0, 0, 0 };
+        }
+
+        /* level flow: finish a district's rescue count, move up the climb */
+        if (world.actBanner && IsKeyPressed(KEY_ENTER)) {
+            LevelId next = (LevelId)(level + 1);
+            if (next < LEVEL_COUNT) {
+                level = next;
+                WorldFree(&world);
+                WorldInit(&world, level);
+                PlayerInit(&pixel, &world);
+                CameraInit(&cam, &pixel);
+            }
         }
 
         float frame = GetFrameTime();

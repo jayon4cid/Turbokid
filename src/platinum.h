@@ -131,6 +131,8 @@ typedef struct {
     bool dashPressed;
     bool dashHeld;
     bool spinPressed;
+    bool sparePressed;          /* mercy: spare a surrendered rival      */
+    bool zapPressed;            /* ruthless: destroy a surrendered rival */
 } Input;
 
 typedef struct {
@@ -225,9 +227,52 @@ typedef struct {
 typedef struct {
     Vector3 pos;
     bool    rescued;
+    bool    hidden;             /* captive in a claw machine until freed  */
     int     kind;               /* shop / ability teacher                */
     float   cheerPhase;
 } LostBot;
+
+/* ------------------------------------------------------------------ *
+ *  ACTORS - the underworld reacts to you
+ * ------------------------------------------------------------------ */
+typedef enum {
+    COP_PATROL = 0,
+    COP_CHASE,
+    COP_STUNNED
+} CopState;
+
+typedef struct {
+    Vector3 pos, home;
+    Vector2 patrolDir;          /* unit, horizontal                       */
+    float   patrolRadius;
+    CopState state;
+    float   stunTimer;
+    float   cooldown;           /* after a catch, backs off               */
+    float   walkPhase;
+} Cop;
+
+typedef enum {
+    GANG_IDLE = 0,
+    GANG_HOSTILE,
+    GANG_SURRENDERED,           /* the mercy window: spare or zap         */
+    GANG_SPARED,
+    GANG_ZAPPED
+} GangState;
+
+typedef struct {
+    Vector3 pos, home;
+    GangState state;
+    float   mercyTimer;         /* seconds left to choose                 */
+    float   walkPhase;
+    float   fleePhase;
+} GangBot;
+
+typedef struct {
+    Vector3 pos;
+    int     hits;               /* spin-attacks needed to crack the glass */
+    bool    opened;
+    float   shakeT;
+} ClawMachine;
 
 typedef struct {
     Vector3 pos;                /* cartridge with a heart of gold        */
@@ -252,13 +297,23 @@ typedef struct {
     bool    fired;
 } Trigger;
 
+typedef enum {
+    LEVEL_CANTINA = 0,
+    LEVEL_BOARDWALK,
+    LEVEL_COUNT
+} LevelId;
+
 typedef struct {
     Box        *boxes;      int boxCount;
     Domino     *dominoes;   int dominoCount;
     ChargeCell *cells;      int cellCount;
     LostBot    *bots;       int botCount;
     Trigger    *triggers;   int triggerCount;
+    Cop        *cops;       int copCount;
+    GangBot    *gangBots;   int gangCount;
+    ClawMachine *claws;     int clawCount;
 
+    LevelId level;
     Vector3 spawn;
     Vector3 checkpoint;
     ChicoChip chico;
@@ -267,6 +322,11 @@ typedef struct {
     int     botsRescued;
     bool    actBanner;          /* slice goal reached                    */
 
+    /* the moral engine: greed vs generosity is real */
+    int     mercies;            /* rival bots spared: the Chico path      */
+    int     zaps;               /* rival bots destroyed: the empire path  */
+    int     mercyPromptBot;     /* index for the HUD, -1 = none           */
+
     /* one-shot events read by gfx/camera each step */
     float   shakeImpulse;       /* camera consumes + clears              */
 } World;
@@ -274,10 +334,11 @@ typedef struct {
 /* ------------------------------------------------------------------ *
  *  SIM API
  * ------------------------------------------------------------------ */
-void WorldInit(World *w);
+void WorldInit(World *w, LevelId level);
 void WorldFree(World *w);
 void PlayerInit(Player *p, const World *w);
 void SimStep(Player *p, World *w, const Input *in, float dt);
+void ActorsUpdate(Player *p, World *w, const Input *in, float dt);
 void CameraStep(CameraRig *cam, const Player *p, World *w,
                 const Input *in, float dt);
 void CameraInit(CameraRig *cam, const Player *p);

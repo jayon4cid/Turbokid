@@ -34,10 +34,19 @@ static void RunFrames(Player *p, World *w, CameraRig *cam, Input in, int n)
     }
 }
 
+/* edge-press helper: one sim step with the press, then settle */
+static void PressSpin(Player *p, World *w, CameraRig *cam, int settle)
+{
+    Input in = NoInput(); in.spinPressed = true;
+    SimStep(p, w, &in, SIM_DT);
+    CameraStep(cam, p, w, &in, SIM_DT);
+    RunFrames(p, w, cam, NoInput(), settle);
+}
+
 static void TestCoyoteTime(void)
 {
     printf("[coyote time - 120 ms ledge grace]\n");
-    World w; WorldInit(&w);
+    World w; WorldInit(&w, LEVEL_CANTINA);
     Player p; PlayerInit(&p, &w);
     CameraRig cam; CameraInit(&cam, &p);
 
@@ -77,7 +86,7 @@ static void TestCoyoteTime(void)
 static void TestJumpBuffer(void)
 {
     printf("[jump buffer - 150 ms input queue]\n");
-    World w; WorldInit(&w);
+    World w; WorldInit(&w, LEVEL_CANTINA);
     Player p; PlayerInit(&p, &w);
     CameraRig cam; CameraInit(&cam, &p);
 
@@ -103,7 +112,7 @@ static void TestJumpBuffer(void)
 static void TestAsymmetricGravity(void)
 {
     printf("[asymmetric gravity - 60%% up, snappy drop]\n");
-    World w; WorldInit(&w);
+    World w; WorldInit(&w, LEVEL_CANTINA);
     Player p; PlayerInit(&p, &w);
     CameraRig cam; CameraInit(&cam, &p);
 
@@ -127,7 +136,7 @@ static void TestAsymmetricGravity(void)
 static void TestSpringBoost(void)
 {
     printf("[springs - 1.2x impact conversion, 1.5x mid-spin]\n");
-    World w; WorldInit(&w);
+    World w; WorldInit(&w, LEVEL_CANTINA);
     Player p; PlayerInit(&p, &w);
     CameraRig cam; CameraInit(&cam, &p);
 
@@ -169,7 +178,7 @@ static void TestSpringBoost(void)
 static void TestSkidCharge(void)
 {
     printf("[momentum banking - skid charge boosts the next jump]\n");
-    World w; WorldInit(&w);
+    World w; WorldInit(&w, LEVEL_CANTINA);
     Player p; PlayerInit(&p, &w);
     CameraRig cam; CameraInit(&cam, &p);
 
@@ -207,7 +216,7 @@ static void TestSoapFriction(void)
 static void TestDents(void)
 {
     printf("[the Charge-Dent system - decay you can feel]\n");
-    World w; WorldInit(&w);
+    World w; WorldInit(&w, LEVEL_CANTINA);
     Player p; PlayerInit(&p, &w);
     CameraRig cam; CameraInit(&cam, &p);
 
@@ -237,7 +246,7 @@ static void TestDents(void)
 static void TestChargeMultiplier(void)
 {
     printf("[Charge multiplier - the empire under your thumbs]\n");
-    World w; WorldInit(&w);
+    World w; WorldInit(&w, LEVEL_CANTINA);
     Player p; PlayerInit(&p, &w);
     CameraRig cam; CameraInit(&cam, &p);
 
@@ -254,7 +263,7 @@ static void TestChargeMultiplier(void)
 static void TestDominoChain(void)
 {
     printf("[dominoes - the city remembers your passage]\n");
-    World w; WorldInit(&w);
+    World w; WorldInit(&w, LEVEL_CANTINA);
     Player p; PlayerInit(&p, &w);
     CameraRig cam; CameraInit(&cam, &p);
 
@@ -282,7 +291,7 @@ static void TestDominoChain(void)
 static void TestPorcelainCracks(void)
 {
     printf("[porcelain - cracks and never heals]\n");
-    World w; WorldInit(&w);
+    World w; WorldInit(&w, LEVEL_CANTINA);
     Player p; PlayerInit(&p, &w);
     CameraRig cam; CameraInit(&cam, &p);
 
@@ -302,7 +311,7 @@ static void TestPorcelainCracks(void)
 static void TestCameraBehavior(void)
 {
     printf("[camera - spring follower with velocity look-ahead]\n");
-    World w; WorldInit(&w);
+    World w; WorldInit(&w, LEVEL_CANTINA);
     Player p; PlayerInit(&p, &w);
     CameraRig cam; CameraInit(&cam, &p);
 
@@ -326,7 +335,7 @@ static void TestCameraBehavior(void)
 static void TestRespawn(void)
 {
     printf("[level flow - the fall forgives]\n");
-    World w; WorldInit(&w);
+    World w; WorldInit(&w, LEVEL_CANTINA);
     Player p; PlayerInit(&p, &w);
     CameraRig cam; CameraInit(&cam, &p);
 
@@ -336,6 +345,124 @@ static void TestRespawn(void)
     CHECK(p.pos.y > -5.0f, "respawned above the kill plane");
     CHECK(p.pos.x == w.spawn.x && p.pos.z == w.spawn.z,
           "back at the spawn point");
+    WorldFree(&w);
+}
+
+static void TestBoardwalkBuild(void)
+{
+    printf("[the Boardwalk - district content]\n");
+    World w; WorldInit(&w, LEVEL_BOARDWALK);
+    Player p; PlayerInit(&p, &w);
+    CameraRig cam; CameraInit(&cam, &p);
+
+    CHECK(w.copCount == 3, "three boardwalk cops on the beat");
+    CHECK(w.gangCount == 3, "three rival gang-bots guard the machines");
+    CHECK(w.clawCount == 2, "two smuggling claw machines");
+    CHECK(w.botCount == 3, "three Lost Bots on the Boardwalk");
+    int hidden = 0;
+    for (int i = 0; i < w.botCount; i++)
+        if (w.bots[i].hidden) hidden++;
+    CHECK(hidden == 2, "two bots are captive in the claw machines");
+    CHECK(w.cellCount >= 8, "pier stocked with Platinum Charge");
+
+    /* a plain run down the pier: the first cop must notice you */
+    p.pos = (Vector3){ -30, 0.5f, 0 };
+    p.vel = (Vector3){ 6, 0, 0 };
+    p.grounded = true;
+    Input in = NoInput(); in.move.x = 1.0f;
+    RunFrames(&p, &w, &cam, in, (int)(1.0f / SIM_DT));
+    bool chasing = false;
+    for (int i = 0; i < w.copCount; i++)
+        if (w.cops[i].state == COP_CHASE) chasing = true;
+    CHECK(chasing, "cops switch to CHASE on sight");
+    WorldFree(&w);
+}
+
+static void TestCopCatchAndStun(void)
+{
+    printf("[cops - knockback on contact, spin stuns]\n");
+    World w; WorldInit(&w, LEVEL_BOARDWALK);
+    Player p; PlayerInit(&p, &w);
+    CameraRig cam; CameraInit(&cam, &p);
+
+    /* drift into a cop: contact must have a consequence */
+    p.pos = (Vector3){ w.cops[1].pos.x - 0.8f, 0.5f, 0 };
+    p.vel = (Vector3){ 3, 0, 0 };
+    p.grounded = true;
+    bool caught = false;
+    for (int i = 0; i < (int)(2.0f / SIM_DT); i++) {
+        SimStep(&p, &w, &NoInput_G, SIM_DT);
+        CameraStep(&cam, &p, &w, &NoInput_G, SIM_DT);
+        for (int j = 0; j < w.copCount; j++)
+            if (w.cops[j].cooldown > 1.0f) caught = true;
+    }
+    CHECK(caught, "contact has a consequence (knockback + cop backs off)");
+
+    /* spin-attack a cop placed right next to Pixel: stunned */
+    p.pos = (Vector3){ 0.6f, 0.5f, 0 };
+    p.vel = (Vector3){ 0, 0, 0 };
+    p.grounded = true;
+    w.cops[0].pos = (Vector3){ 1.0f, 0.55f, 0 };
+    w.cops[0].state = COP_CHASE;
+    PressSpin(&p, &w, &cam, (int)(0.3f / SIM_DT));
+    bool stunned = false;
+    for (int i = 0; i < w.copCount; i++)
+        if (w.cops[i].state == COP_STUNNED) stunned = true;
+    CHECK(stunned, "spin-attack stuns a cop");
+    WorldFree(&w);
+}
+
+static void TestMercyChoice(void)
+{
+    printf("[the moral engine - spare or zap, it remembers]\n");
+    World w; WorldInit(&w, LEVEL_BOARDWALK);
+    Player p; PlayerInit(&p, &w);
+    CameraRig cam; CameraInit(&cam, &p);
+
+    /* force a surrender: stand next to a gang-bot and spin */
+    p.pos = (Vector3){ w.gangBots[0].pos.x + 1.0f, 0.5f, w.gangBots[0].pos.z };
+    p.vel = (Vector3){ 0, 0, 0 };
+    p.grounded = true;
+    p.dents = 2;
+    PressSpin(&p, &w, &cam, (int)(0.3f / SIM_DT));
+    CHECK(w.gangBots[0].state == GANG_SURRENDERED,
+          "spin-attack defuses a rival: hands up");
+    CHECK(w.mercyPromptBot >= 0, "the mercy prompt is live");
+
+    /* spare: mercy counted, a dent straightens */
+    Input spare = NoInput(); spare.sparePressed = true;
+    RunFrames(&p, &w, &cam, spare, (int)(0.1f / SIM_DT));
+    CHECK(w.gangBots[0].state == GANG_SPARED, "rival spared");
+    CHECK(w.mercies == 1 && w.zaps == 0, "mercy ledger remembers");
+    CHECK(p.dents == 1, "mercy straightens a dent");
+
+    /* a second rival: zap path drops cargo */
+    p.pos = (Vector3){ w.gangBots[1].pos.x + 1.0f, 0.5f, w.gangBots[1].pos.z };
+    PressSpin(&p, &w, &cam, (int)(0.3f / SIM_DT));
+    int cells0 = w.cellCount;
+    Input zap = NoInput(); zap.zapPressed = true;
+    RunFrames(&p, &w, &cam, zap, (int)(0.1f / SIM_DT));
+    CHECK(w.gangBots[1].state == GANG_ZAPPED, "rival zapped");
+    CHECK(w.zaps == 1, "the empire path is counted too");
+    CHECK(w.cellCount == cells0 + 1, "a zapped rival drops its cargo");
+    WorldFree(&w);
+}
+
+static void TestClawRescue(void)
+{
+    printf("[claw machines - smuggling operations crack open]\n");
+    World w; WorldInit(&w, LEVEL_BOARDWALK);
+    Player p; PlayerInit(&p, &w);
+    CameraRig cam; CameraInit(&cam, &p);
+
+    p.pos = (Vector3){ w.claws[0].pos.x + 1.2f, 0.5f, w.claws[0].pos.z };
+    p.vel = (Vector3){ 0, 0, 0 };
+    p.grounded = true;
+    PressSpin(&p, &w, &cam, (int)(0.6f / SIM_DT));
+    CHECK(!w.claws[0].opened, "one spin is not enough");
+    PressSpin(&p, &w, &cam, (int)(0.6f / SIM_DT));
+    CHECK(w.claws[0].opened, "second spin cracks the glass");
+    CHECK(!w.bots[0].hidden, "the captive Lost Bot goes free");
     WorldFree(&w);
 }
 
@@ -354,6 +481,10 @@ int main(void)
     TestPorcelainCracks();
     TestCameraBehavior();
     TestRespawn();
+    TestBoardwalkBuild();
+    TestCopCatchAndStun();
+    TestMercyChoice();
+    TestClawRescue();
 
     printf("\n%s (%d failures)\n", g_fail ? "SOME TESTS FAILED" : "ALL TESTS PASSED",
            g_fail);

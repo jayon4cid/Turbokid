@@ -15,11 +15,15 @@ make check    # headless feel-contract tests (no display needed)
 ```
 
 **Controls** — WASD move · SPACE jump · SHIFT dash · E spin attack ·
-F1 feel-debug · R respawn. Gamepad: left stick + A/X/B.
+Q spare / F zap · ENTER next district · F1 feel-debug · R respawn.
+Gamepad: left stick + A/X/B + bumpers (8BitDo full mapping pass is
+scheduled as the project's final task — see docs/CONTROLLER.md).
 
 ---
 
-## Current slice: Act 1, Scene 1 — the alley behind El Fuego's Cantina
+## Current content
+
+**Act 1, Scene 1 — the alley behind El Fuego's Cantina**
 
 - **The chassis**: Pixel is a simulated rigid body, not a capsule with
   animations bolted on. Antenna wobble (400 ms), boot compression,
@@ -41,6 +45,22 @@ F1 feel-debug · R respawn. Gamepad: left stick + A/X/B.
 - **Camera**: a spring-damper follower with velocity look-ahead, impact
   shake scaled by energy, and boom compression against walls.
 
+**Act 2, District 1 — The Boardwalk**
+
+- A long pier over the sea with food-stall rooftops, spring pads, a
+  plush drop-pillow, and a spinning ferris wheel on the skyline.
+- **Boardwalk cops** patrol three beats, chase on sight, knock you back
+  on contact — and get stunned by the spin-attack (escape window).
+- **Rival gang-bots** guard the smuggling machines. Spin them and they
+  surrender — every surrender is a real choice: **Q spare** (mercy,
+  straightens a dent) or **F zap** (they drop their cargo). The HUD
+  keeps the ledger: SPARED vs ZAPPED. This is the greed-vs-generosity
+  engine that picks your ending.
+- **Arcade claw machines are smuggling operations**: two spins crack the
+  glass and free the captive Lost Bot inside.
+- **Level flow**: finish a district's rescue count → ENTER moves you up
+  the climb. Progress checkpoints every 15 m; the fall forgives.
+
 ## Art direction (from reference boards)
 
 - **Bots**: white chassis, bold accents (red boots, blue face glow),
@@ -52,20 +72,27 @@ F1 feel-debug · R respawn. Gamepad: left stick + A/X/B.
 
 ## Roadmap (the design doc, in build order)
 
-1. This slice — movement, materials, collectibles, Lost Bots ✅
-2. The Chop Shop deal — smuggling loop, first rival gang-bots
-3. The Boardwalk / Warehouse / Neon Mile / Harbor districts
-4. Captain Snaphook (pendulum-cargo boss), Marisol (statue collapse boss)
-5. Mansion-as-physics-garden; greed vs. generosity as the moral engine
-6. Acts 3–4: decayed revisits, the Board, the Marionette, branching endings
+1. Act 1 slice — movement, materials, collectibles, Lost Bots ✅
+2. Act 2 Boardwalk — cops, gang-bots, spare/zap mercy engine, claw-machine
+   rescues, level flow ✅
+3. The Warehouse District — stealth-platforming gauntlet, contraband plush
+4. The Neon Mile — rhythm level, jump timing on the beat, strobe lights
+5. The Harbor — vertical climb, **Captain Snaphook** (pendulum-cargo boss)
+6. The Chop Shop — take it over; the Mansion as a physics garden
+7. Marisol on the golden statue (collapsing-arena boss)
+8. Acts 3–4 — decayed district revisits, the Board, the Marionette,
+   branching endings (Collector / Chico / Platinum)
+9. **Final task: 8BitDo controller pass** — full pad mapping for every
+   action, layout screen, remap layer (inventory in docs/CONTROLLER.md)
 
 ## Layout
 
 ```
 src/platinum.h      shared types + every designer-facing feel constant
-src/sim/            pure sim: player, camera, world (headless-testable)
+src/sim/            pure sim: player, camera, world, actors (headless-testable)
 src/gfx/render.c    the toybox renderer + HUD
 src/main.c          fixed-timestep loop, input, level flow
-tests/sim_test.c    the feel contract, asserted in code
+tests/sim_test.c    the feel contract + content assertions
+docs/               art direction + controller plan
 vendor/raylib/      vendored raylib 5.5
 ```
