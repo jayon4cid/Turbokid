@@ -44,9 +44,9 @@ static Input GatherInput(const CameraRig *cam)
     in.spinPressed = IsKeyPressed(KEY_E)
                      || (IsGamepadAvailable(0) && IsGamepadButtonPressed(0, GAMEPAD_BUTTON_RIGHT_FACE_RIGHT));
     in.sparePressed = IsKeyPressed(KEY_Q)
-                      || (IsGamepadAvailable(0) && IsGamepadButtonPressed(0, GAMEPAD_BUTTON_RIGHT_LEFT_1));
+                      || (IsGamepadAvailable(0) && IsGamepadButtonPressed(0, GAMEPAD_BUTTON_LEFT_TRIGGER_1));
     in.zapPressed = IsKeyPressed(KEY_F)
-                    || (IsGamepadAvailable(0) && IsGamepadButtonPressed(0, GAMEPAD_BUTTON_RIGHT_LEFT_2));
+                    || (IsGamepadAvailable(0) && IsGamepadButtonPressed(0, GAMEPAD_BUTTON_RIGHT_TRIGGER_1));
     return in;
 }
 
