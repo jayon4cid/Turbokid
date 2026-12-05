@@ -206,6 +206,9 @@ typedef struct {
     float   stiffness;
     float   shake;              /* damped shake energy                   */
     float   loosen;             /* CAM_DECAY_LOOSEN by default           */
+    float   orbitYaw;           /* player-steered orbit around Pixel     */
+    float   orbitPitch;         /* elevation, clamped -0.45 .. 1.15 rad  */
+    float   orbitHold;          /* seconds before auto-align resumes     */
 } CameraRig;
 
 /* ------------------------------------------------------------------ *

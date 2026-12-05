@@ -43,6 +43,9 @@ void CameraInit(CameraRig *cam, const Player *p)
     Vector3 back = { 0.0f, 0.0f, -1.0f };
     cam->pos = Vector3Add(p->pos, Vector3Add(back, (Vector3){ 0, CAM_HEIGHT, 0 }));
     cam->vel = (Vector3){ 0, 0, 0 };
+    cam->orbitYaw = PI;         /* behind Pixel, looking forward          */
+    cam->orbitPitch = 0.0f;
+    cam->orbitHold = 0.0f;
 }
 
 void CameraStep(CameraRig *cam, const Player *p, World *w,
@@ -81,13 +84,29 @@ void CameraStep(CameraRig *cam, const Player *p, World *w,
     cam->focus.y += (desiredFocus.y - cam->focus.y) * fk;
     cam->focus.z += (desiredFocus.z - cam->focus.z) * fk;
 
-    /* boom: behind the focus, opposite the velocity/intent lead */
-    Vector3 backDir = { -(lead.x + 0.15f), 0, -(lead.z + 0.15f) };
-    float blen = sqrtf(backDir.x * backDir.x + backDir.z * backDir.z);
-    if (blen < 0.3f) { backDir.x = 0.0f; backDir.z = -1.0f; blen = 1.0f; }
-    backDir.x /= blen; backDir.z /= blen;
+    /* boom: the player's orbit, auto-aligned behind the run when idle.
+     * While the mouse or right stick steers, the hold timer protects
+     * the player's framing; after it expires the orbit eases back so
+     * the camera is always behind the momentum. */
+    if (cam->orbitHold > 0.0f) cam->orbitHold -= dt;
+    if (cam->orbitHold <= 0.0f && hspeed > 3.0f) {
+        float autoYaw = atan2f(-lead.x, -lead.z);
+        float d = autoYaw - cam->orbitYaw;
+        while (d > PI)  d -= 2.0f * PI;
+        while (d < -PI) d += 2.0f * PI;
+        cam->orbitYaw += d * (1.0f - expf(-2.4f * dt));
+    }
+    float cp = cosf(cam->orbitPitch);
+    Vector3 boomDir = { sinf(cam->orbitYaw) * cp,
+                        sinf(cam->orbitPitch) * 0.85f + 0.30f,
+                        cosf(cam->orbitYaw) * cp };
+    float blen = sqrtf(boomDir.x * boomDir.x + boomDir.y * boomDir.y
+                       + boomDir.z * boomDir.z);
+    if (blen < 0.05f) { boomDir.x = 0.0f; boomDir.y = 0.3f; boomDir.z = -1.0f; blen = 1.0f; }
+    boomDir.x /= blen; boomDir.y /= blen; boomDir.z /= blen;
     Vector3 desiredPos = Vector3Add(cam->focus,
-        (Vector3){ backDir.x * CAM_BOOM_DIST, CAM_HEIGHT, backDir.z * CAM_BOOM_DIST });
+        (Vector3){ boomDir.x * CAM_BOOM_DIST, boomDir.y * CAM_BOOM_DIST,
+                   boomDir.z * CAM_BOOM_DIST });
 
     /* collision-aware: compress the boom when walls intrude, with a
      * soft bias toward Pixel's last known open sky */

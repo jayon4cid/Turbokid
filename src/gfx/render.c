@@ -131,67 +131,116 @@ static const char *PromptText(TriggerId id)
     }
 }
 
+/* local body offsets rotate with Pixel's facing so the face-screen,
+ * sticker and boots travel with him as he turns into his momentum */
+static Vector3 FacingOffset(const Player *p, float cy, float sy,
+                            float ox, float oy, float oz)
+{
+    return Vector3Add(p->pos, (Vector3){
+        ox * cy + oz * sy, oy, -ox * sy + oz * cy });
+}
+
 static void DrawPixelBot(const Player *p)
 {
+    /* the little bot turns to face where he goes (render-side smoothing:
+     * the sim chassis knows nothing about cosmetic yaw) */
+    static float pixYaw = 0.0f;
+    float hspeed = sqrtf(p->vel.x * p->vel.x + p->vel.z * p->vel.z);
+    if (hspeed > 0.8f) {
+        float target = atan2f(p->vel.x, p->vel.z);
+        float d = target - pixYaw;
+        while (d > PI)  d -= 2.0f * PI;
+        while (d < -PI) d += 2.0f * PI;
+        pixYaw += d * fminf(1.0f, 12.0f * GetFrameTime());
+    }
+    float cy = cosf(pixYaw), sy = sinf(pixYaw);
+
     /* squash & stretch: land hard, squat; springs compress the boots */
     float squashY = 1.0f - p->squash * 0.35f;
     float squashXZ = 1.0f + p->squash * 0.25f;
-    Vector3 half = { PIXEL_HALF_X * squashXZ, PIXEL_HALF_Y * squashY,
-                     PIXEL_HALF_Z * squashXZ };
 
-    Quaternion q = QuaternionFromEuler(p->leanPitch, 0.0f, p->leanRoll);
+    Quaternion q = QuaternionFromEuler(p->leanPitch, pixYaw, p->leanRoll);
 
-    /* chassis: the rigid body everything hangs from */
-    DrawXformCube(p->pos, half, q, PIXEL_BODY);
+    /* chibi proportions per the boards: stubby body, big head-screen */
+    Vector3 bodyHalf = { 0.27f * squashXZ, 0.16f * squashY, 0.23f * squashXZ };
+    Vector3 headHalf = { 0.32f * squashXZ, 0.23f * squashY, 0.29f * squashXZ };
+    DrawXformCube((Vector3){ p->pos.x, p->pos.y - 0.20f, p->pos.z },
+                  bodyHalf, q, PIXEL_BODY);
+    DrawXformCube((Vector3){ p->pos.x, p->pos.y + 0.13f, p->pos.z },
+                  headHalf, q, PIXEL_BODY);
+
+    /* stubby arms */
+    DrawCube(FacingOffset(p, cy, sy, -0.34f, -0.18f, 0.0f),
+             0.13f, 0.24f, 0.15f, Shade(PIXEL_BODY, 0.94f));
+    DrawCube(FacingOffset(p, cy, sy,  0.34f, -0.18f, 0.0f),
+             0.13f, 0.24f, 0.15f, Shade(PIXEL_BODY, 0.94f));
 
     /* chest panel with the dream sticker: "PIXEL: BIG SHOT" */
-    DrawCube(Vector3Add(p->pos, (Vector3){ 0, 0.05f, PIXEL_HALF_Z + 0.02f }),
-             0.30f, 0.22f, 0.02f, (Color){ 255, 210, 80, 255 });
+    DrawCube(FacingOffset(p, cy, sy, 0.0f, -0.20f, 0.24f),
+             0.20f, 0.13f, 0.02f, (Color){ 255, 210, 80, 255 });
 
-    /* face-screen: mirrors his emotions */
-    Vector3 facePos = Vector3Add(p->pos, (Vector3){ 0, 0.12f, PIXEL_HALF_Z + 0.03f });
+    /* face-screen: the voice. Big, blue, and emotive. */
+    Vector3 facePos = FacingOffset(p, cy, sy, 0.0f, 0.15f, 0.31f);
     float faceGlow = 0.5f + 0.5f * p->faceMood;
     Color face = {
         (unsigned char)(FACE_COLD.r + (FACE_HAPPY.r - FACE_COLD.r) * faceGlow),
         (unsigned char)(FACE_COLD.g + (FACE_HAPPY.g - FACE_COLD.g) * faceGlow),
         (unsigned char)(FACE_COLD.b + (FACE_HAPPY.b - FACE_COLD.b) * faceGlow),
         255 };
-    DrawCube(facePos, 0.42f, 0.30f, 0.02f, (Color){ 20, 24, 38, 255 });
-    DrawCube(facePos, 0.36f, 0.24f, 0.01f, face);
+    DrawCube(facePos, 0.46f, 0.30f, 0.03f, (Color){ 20, 24, 38, 255 });
+    DrawCube(facePos, 0.38f, 0.22f, 0.02f, face);
 
     /* eyes: big and bright when beeping, slits when cold */
     float eyeH = 0.05f + 0.03f * faceGlow;
-    DrawCube(Vector3Add(facePos, (Vector3){ -0.09f, 0.03f, 0.015f }),
+    DrawCube(FacingOffset(p, cy, sy, -0.10f, 0.19f, 0.33f),
              0.08f, eyeH, 0.01f, (Color){ 10, 14, 26, 255 });
-    DrawCube(Vector3Add(facePos, (Vector3){  0.09f, 0.03f, 0.015f }),
+    DrawCube(FacingOffset(p, cy, sy,  0.10f, 0.19f, 0.33f),
              0.08f, eyeH, 0.01f, (Color){ 10, 14, 26, 255 });
+    if (p->faceMood > 0.0f) {
+        DrawCube(FacingOffset(p, cy, sy, -0.07f, 0.09f, 0.33f),
+                 0.06f, 0.02f, 0.01f, (Color){ 10, 14, 26, 255 });
+        DrawCube(FacingOffset(p, cy, sy,  0.0f,  0.07f, 0.33f),
+                 0.06f, 0.02f, 0.01f, (Color){ 10, 14, 26, 255 });
+        DrawCube(FacingOffset(p, cy, sy,  0.07f, 0.09f, 0.33f),
+                 0.06f, 0.02f, 0.01f, (Color){ 10, 14, 26, 255 });
+    } else {
+        DrawCube(FacingOffset(p, cy, sy, 0.0f, 0.09f, 0.33f),
+                 0.18f, 0.02f, 0.01f, (Color){ 10, 14, 26, 255 });
+    }
 
     /* antenna: 400 ms wobble after hard landings telegraphs impact */
     float antSway = p->antennaSwing;
-    Vector3 antBase = Vector3Add(p->pos, (Vector3){ antSway * 0.2f, half.y, 0 });
+    Vector3 antBase = Vector3Add(p->pos, (Vector3){ antSway * 0.15f, 0.37f, 0 });
     DrawCylinderEx(antBase,
-                   Vector3Add(antBase, (Vector3){ antSway * 0.6f, 0.34f, 0 }),
+                   Vector3Add(antBase, (Vector3){ antSway * 0.6f, 0.30f, 0 }),
                    0.03f, 0.03f, 6, PIXEL_BODY);
-    DrawSphere(Vector3Add(antBase, (Vector3){ antSway * 0.6f, 0.38f, 0 }),
+    DrawSphere(Vector3Add(antBase, (Vector3){ antSway * 0.6f, 0.34f, 0 }),
                0.07f, PIXEL_BOOTS);
 
     /* spring-heeled boots: they compress visibly before a launch */
     float bootSquash = 1.0f - p->bootCompress * 0.5f;
     float bootLift = p->grounded ? 0.0f : 0.04f;
-    DrawCube(Vector3Add(p->pos,
-             (Vector3){ -0.16f, -half.y + 0.08f * bootSquash + bootLift, 0 }),
-             0.22f, 0.16f * bootSquash + 0.04f, 0.30f, PIXEL_BOOTS);
-    DrawCube(Vector3Add(p->pos,
-             (Vector3){  0.16f, -half.y + 0.08f * bootSquash + bootLift, 0 }),
-             0.22f, 0.16f * bootSquash + 0.04f, 0.30f, PIXEL_BOOTS);
+    DrawCube(FacingOffset(p, cy, sy, -0.17f,
+             -0.36f + 0.05f * bootSquash + bootLift, 0.03f),
+             0.24f, 0.14f * bootSquash + 0.05f, 0.34f, PIXEL_BOOTS);
+    DrawCube(FacingOffset(p, cy, sy,  0.17f,
+             -0.36f + 0.05f * bootSquash + bootLift, 0.03f),
+             0.24f, 0.14f * bootSquash + 0.05f, 0.34f, PIXEL_BOOTS);
 
-    /* spin attack: the dish wand whirls, readable as a ring of suds */
+    /* spin attack: the dish wand whirls with a ring of suds */
     if (p->spinTimer > 0.0f) {
         float a = (SPIN_TIME - p->spinTimer) * 20.0f;
         Vector3 tip = { p->pos.x + cosf(a) * 0.9f, p->pos.y + 0.1f,
                         p->pos.z + sinf(a) * 0.9f };
         DrawCylinderEx(Vector3Add(p->pos, (Vector3){ 0, 0.1f, 0 }), tip,
                        0.05f, 0.05f, 6, (Color){ 200, 240, 255, 230 });
+        for (int i = 0; i < 6; i++) {
+            float sa = a * 1.4f + (float)i / 6.0f * 6.2831f;
+            DrawCube((Vector3){ p->pos.x + cosf(sa) * 0.75f,
+                                p->pos.y - 0.1f + sinf(sa * 2.0f) * 0.08f,
+                                p->pos.z + sinf(sa) * 0.75f },
+                     0.12f, 0.12f, 0.12f, (Color){ 170, 235, 255, 190 });
+        }
     }
 }
 
@@ -426,9 +475,12 @@ static void DrawWorld3D(const World *w, const Player *p)
         }
         DrawAABB(b->center, b->half, c);
         if (b->springy) {
-            DrawCube(Vector3Add(b->center, (Vector3){ 0, -b->half.y - 0.06f, 0 }),
-                     b->half.x * 1.2f, 0.12f, b->half.z * 1.2f,
-                     (Color){ 120, 40, 40, 255 });
+            /* rubber reads red: the pad sits ON TOP of the box so the
+             * verb is readable from a distance, per the art doc */
+            Vector3 top = { b->center.x, b->center.y + b->half.y + 0.03f, b->center.z };
+            DrawCube(top, b->half.x * 1.7f, 0.06f, b->half.z * 1.7f, PAL[6]);
+            DrawCube(top, b->half.x * 1.1f, 0.07f, b->half.z * 1.1f,
+                     Shade(PAL[6], 1.3f));
         }
     }
 
@@ -536,10 +588,131 @@ static void DrawWorld3D(const World *w, const Player *p)
     }
 }
 
+/* ------------------------------------------------------------------ *
+ *  OBJECTIVES - the game always answers "what do I do next?"
+ *  Computed from world state in the gfx layer: the sim stays pure.
+ * ------------------------------------------------------------------ */
+typedef struct {
+    const char *text;
+    Vector3     target;
+    bool        hasTarget;
+} Objective;
+
+static Objective CurrentObjective(const World *w, const Player *p)
+{
+    Objective o = { "", (Vector3){ 0, 0, 0 }, false };
+
+    if (w->hasBoss && !w->boss.defeated) {
+        o.text = "DEFEAT CAPTAIN SNAPHOOK  -  SPIN the winch when it turns green";
+        o.target = w->boss.clutchPos;
+        o.hasTarget = true;
+        return o;
+    }
+
+    int remaining = 0, nearestBot = -1;
+    float best = 1e12f;
+    for (int i = 0; i < w->botCount; i++) {
+        const LostBot *b = &w->bots[i];
+        if (b->rescued || b->hidden) continue;
+        remaining++;
+        float dx = p->pos.x - b->pos.x, dz = p->pos.z - b->pos.z;
+        float dy = p->pos.y - b->pos.y;
+        float d2 = dx * dx + dz * dz + dy * dy * 4.0f;
+        if (d2 < best) { best = d2; nearestBot = i; }
+    }
+    if (remaining > 0) {
+        o.text = TextFormat("RESCUE THE LOST BOTS  %d / %d",
+                            w->botsRescued, w->botCount);
+        o.target = w->bots[nearestBot].pos;
+        o.hasTarget = true;
+        return o;
+    }
+
+    int captives = 0, nearestClaw = -1;
+    best = 1e12f;
+    for (int i = 0; i < w->botCount; i++)
+        if (!w->bots[i].rescued && w->bots[i].hidden) captives++;
+    for (int i = 0; i < w->clawCount; i++) {
+        if (w->claws[i].opened) continue;
+        float dx = p->pos.x - w->claws[i].pos.x;
+        float dz = p->pos.z - w->claws[i].pos.z;
+        float dy = p->pos.y - w->claws[i].pos.y;
+        float d2 = dx * dx + dz * dz + dy * dy * 4.0f;
+        if (d2 < best) { best = d2; nearestClaw = i; }
+    }
+    if (captives > 0 && nearestClaw >= 0) {
+        o.text = TextFormat("CRACK THE MACHINES OPEN  -  SPIN them  (%d left)",
+                            captives);
+        o.target = w->claws[nearestClaw].pos;
+        o.hasTarget = true;
+        return o;
+    }
+
+    o.text = (w->level == LEVEL_HARBOR)
+        ? "THE HARBOR IS YOURS  -  press ENTER to climb on"
+        : "DISTRICT CLEARED  -  press ENTER to climb on";
+    return o;
+}
+
+/* the goal beacon: a pillar of gold light with a bobbing arrow, the
+ * toybox way of saying "go here" */
+static void DrawObjectiveBeacon(const World *w, const Player *p)
+{
+    Objective o = CurrentObjective(w, p);
+    if (!o.hasTarget) return;
+    float time = (float)GetTime();
+    float bob = sinf(time * 2.2f) * 0.15f;
+    DrawCylinder((Vector3){ o.target.x, o.target.y + 5.0f, o.target.z },
+                 0.55f, 0.55f, 10.0f, 12, (Color){ 255, 214, 90, 38 });
+    DrawCylinder((Vector3){ o.target.x, o.target.y + 2.5f + bob, o.target.z },
+                 0.42f, 0.0f, 0.75f, 4, (Color){ 255, 224, 120, 220 });
+}
+
 static void DrawHUD(const World *w, const Player *p, const CameraRig *cam,
                     bool debug)
 {
     int sw = GetScreenWidth(), shh = GetScreenHeight();
+
+    /* the objective panel: what to do, how far, always visible */
+    {
+        Objective o = CurrentObjective(w, p);
+
+        int tw = MeasureText(o.text, 22);
+        int pw = tw + 56;
+        DrawRectangleRounded((Rectangle){ (float)sw / 2 - pw / 2, 16,
+            (float)pw, 62 }, 0.35f, 8, (Color){ 20, 26, 44, 205 });
+        DrawRectangleRounded((Rectangle){ (float)sw / 2 - pw / 2, 16,
+            (float)pw, 5 }, 0.5f, 4, (Color){ 255, 214, 90, 255 });
+        DrawText("OBJECTIVE", sw / 2 - pw / 2 + 16, 26, 14,
+                 (Color){ 255, 214, 90, 255 });
+        DrawText(o.text, sw / 2 - tw / 2, 46, 22,
+                 (Color){ 235, 244, 255, 255 });
+        if (o.hasTarget) {
+            float dx = p->pos.x - o.target.x, dz = p->pos.z - o.target.z;
+            float dy = p->pos.y - o.target.y;
+            int dist = (int)sqrtf(dx * dx + dz * dz + dy * dy);
+            const char *d = TextFormat("%dm", dist);
+            int dw = MeasureText(d, 18);
+            DrawText(d, sw / 2 + pw / 2 - dw - 12, 30, 18,
+                     (Color){ 255, 224, 130, 255 });
+        }
+    }
+
+    /* the controls card: no player left wondering what a button does */
+    {
+        const char *rows[] = {
+            "MOVE  WASD / STICK          CAMERA  MOUSE / R-STICK",
+            "JUMP  SPACE (A)             DASH  SHIFT (X)",
+            "SPIN  E (B)                 SPARE / ZAP  Q / F (LT / RB)",
+            "RESPAWN  R                  NEXT DISTRICT  ENTER",
+        };
+        float y = (float)shh - 118.0f;
+        DrawRectangleRounded((Rectangle){ 16, y - 12, 470, 108 }, 0.3f, 8,
+                             (Color){ 20, 26, 44, 150 });
+        for (int i = 0; i < 4; i++)
+            DrawText(rows[i], 30, (int)y + i * 25, 17,
+                     (Color){ 190, 214, 240, 210 });
+    }
 
     /* Charge counter: the greed engine, cheerfully displayed */
     DrawRectangleRounded((Rectangle){ 20, 20, 240, 54 }, 0.5f, 8,
@@ -733,7 +906,9 @@ void RenderFrame(const World *w, const Player *p, const CameraRig *rig,
     };
 
     BeginDrawing();
-    /* per-district atmosphere: the toybox dims as the empire grows */
+    /* per-district atmosphere: the toybox dims as the empire grows.
+     * Day skies get a hand-baked gradient and a warm sun; the
+     * Warehouse gets a cold dark falloff. No shaders, just paint. */
     Color sky = SKY_DAY;
     Color sea = (Color){ 90, 170, 220, 255 };
     float dim = 1.0f;
@@ -746,13 +921,65 @@ void RenderFrame(const World *w, const Player *p, const CameraRig *rig,
         sky = (Color){ 134, 208, 255, 255 };     /* a touch more gold */
     }
     ClearBackground(sky);
+    if (w->level == LEVEL_WAREHOUSE) {
+        DrawRectangleGradientV(0, 0, GetScreenWidth(), GetScreenHeight(),
+                               (Color){ 20, 18, 30, 255 },
+                               (Color){ 52, 44, 66, 255 });
+    } else {
+        DrawRectangleGradientV(0, 0, GetScreenWidth(), GetScreenHeight(),
+                               sky,
+                               (Color){ 214, 240, 255, 255 });
+        int sunX = (int)(GetScreenWidth() * 0.78f);
+        int sunY = (int)(GetScreenHeight() * 0.26f);
+        DrawCircle(sunX, sunY, 95.0f, (Color){ 255, 238, 190, 35 });
+        DrawCircle(sunX, sunY, 66.0f, (Color){ 255, 236, 175, 70 });
+        DrawCircle(sunX, sunY, 44.0f, (Color){ 255, 240, 200, 255 });
+    }
     ApplyDim(dim);
     BeginMode3D(cam);
     if (w->level != LEVEL_WAREHOUSE) {
         DrawSea(time, sea);
     }
     DrawWorld3D(w, p);
+    DrawObjectiveBeacon(w, p);
     EndMode3D();
+
+    /* the district title card: every climb deserves a marquee */
+    {
+        static LevelId titleLevel = (LevelId)-1;
+        static float titleTimer = 0.0f;
+        if (titleLevel != w->level) {
+            titleLevel = w->level;
+            titleTimer = 4.5f;
+        }
+        if (titleTimer > 0.0f) {
+            titleTimer -= GetFrameTime();
+            static const char *names[] = {
+                "LITTLE MOTORAMA", "THE BOARDWALK",
+                "THE WAREHOUSE DISTRICT", "THE HARBOR" };
+            static const char *subs[] = {
+                "El Fuego's Cantina - the dishwasher's shift ends tonight",
+                "Arcades, cops, and claw machines full of stolen bots",
+                "Contraband plush, counted by the foremen",
+                "Captain Snaphook holds the docks. Take them." };
+            float t = fminf(1.0f, (4.5f - titleTimer) * 2.5f)
+                    * fminf(1.0f, titleTimer * 0.9f);
+            unsigned char a = (unsigned char)(255.0f * t);
+            const char *name = names[w->level % LEVEL_COUNT];
+            const char *sub = subs[w->level % LEVEL_COUNT];
+            int nw = MeasureText(name, 52);
+            int sw2 = MeasureText(sub, 20);
+            DrawRectangle((int)(GetScreenWidth() * 0.5f - nw / 2 - 30),
+                          (int)(GetScreenHeight() * 0.30f) - 18, nw + 60, 100,
+                          (Color){ 10, 14, 30, (unsigned char)(140 * t) });
+            DrawText(name, GetScreenWidth() / 2 - nw / 2,
+                     (int)(GetScreenHeight() * 0.30f), 52,
+                     (Color){ 255, 224, 120, a });
+            DrawText(sub, GetScreenWidth() / 2 - sw2 / 2,
+                     (int)(GetScreenHeight() * 0.30f) + 64, 20,
+                     (Color){ 210, 232, 255, a });
+        }
+    }
     ApplyDim(1.0f);
     DrawHUD(w, p, rig, debug);
     EndDrawing();

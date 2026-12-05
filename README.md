@@ -14,10 +14,16 @@ make run      # play Act 1, Scene 1
 make check    # headless feel-contract tests (no display needed)
 ```
 
-**Controls** — WASD move · SPACE jump · SHIFT dash · E spin attack ·
-Q spare / F zap · ENTER next district · F1 feel-debug · R respawn.
-Gamepad: left stick + A/X/B + bumpers (8BitDo full mapping pass is
-scheduled as the project's final task — see docs/CONTROLLER.md).
+**Controls** — WASD move · MOUSE camera · SPACE jump · SHIFT dash ·
+E spin attack · Q spare / F zap · ENTER next district · F1 feel-debug ·
+R respawn. Gamepad: left stick move, right stick camera, A/X/B +
+bumpers (8BitDo full mapping pass is scheduled as the project's final
+task — see docs/CONTROLLER.md).
+
+**Objective** — the HUD always shows the current goal with a live
+distance readout, and a gold beacon pillar marks the target in the
+world: rescue the Lost Bots (crack the machines holding them), defeat
+the district boss when there is one, then climb to the next district.
 
 ---
 

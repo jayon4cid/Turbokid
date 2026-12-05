@@ -27,6 +27,7 @@ internal buttons. The final pass will:
 | Action           | Keyboard      | Pad (provisional, standard abstractions) | Status |
 |------------------|---------------|------------------------------------------|--------|
 | Move             | WASD / Arrows | Left stick                                | live   |
+| Camera orbit     | Mouse         | Right stick                               | live   |
 | Jump             | Space         | A (bottom face)                           | live   |
 | Dash             | Shift         | X (left face)                             | live   |
 | Spin attack      | E             | B (right face)                            | live   |

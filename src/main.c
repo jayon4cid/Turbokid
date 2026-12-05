@@ -30,8 +30,8 @@ static Input GatherInput(const CameraRig *cam)
 
     float yaw = atan2f(cam->focus.x - cam->pos.x, cam->focus.z - cam->pos.z);
     float cy = cosf(yaw), sy = sinf(yaw);
-    in.move.x =  stick.x * cy + stick.y * sy;
-    in.move.y = -stick.x * sy + stick.y * cy;
+    in.move.x = -stick.x * cy + stick.y * sy;
+    in.move.y =  stick.x * sy + stick.y * cy;
 
     in.jumpPressed = IsKeyPressed(KEY_SPACE)
                      || (IsGamepadAvailable(0) && IsGamepadButtonPressed(0, GAMEPAD_BUTTON_RIGHT_FACE_DOWN));
@@ -55,6 +55,7 @@ int main(void)
     SetConfigFlags(FLAG_MSAA_4X_HINT | FLAG_VSYNC_HINT);
     InitWindow(1280, 720, "PLATINUM  -  Act 1: The Dishwasher");
     SetTargetFPS(144);
+    DisableCursor();          /* third person: the mouse steers the lens */
 
     World world;
     WorldInit(&world, LEVEL_CANTINA);
@@ -101,6 +102,23 @@ int main(void)
                     pixel.chargeMult = CHARGE_MULT_MAX;
                 CameraInit(&cam, &pixel);
             }
+        }
+
+        /* camera orbit: mouse + right stick, applied per frame (look is
+         * a display-rate concern; the sim never sees it) */
+        {
+            Vector2 md = GetMouseDelta();
+            cam.orbitYaw   -= md.x * 0.0032f;
+            cam.orbitPitch += md.y * 0.0032f;
+            if (IsGamepadAvailable(0)) {
+                float rx = GetGamepadAxisMovement(0, GAMEPAD_AXIS_RIGHT_X);
+                float ry = GetGamepadAxisMovement(0, GAMEPAD_AXIS_RIGHT_Y);
+                if (fabsf(rx) > 0.2f) cam.orbitYaw   -= rx * 3.0f * GetFrameTime();
+                if (fabsf(ry) > 0.2f) cam.orbitPitch += ry * 2.2f * GetFrameTime();
+            }
+            if (cam.orbitPitch < -0.45f) cam.orbitPitch = -0.45f;
+            if (cam.orbitPitch >  1.15f) cam.orbitPitch =  1.15f;
+            if (fabsf(md.x) > 0.5f || fabsf(md.y) > 0.5f) cam.orbitHold = 2.0f;
         }
 
         float frame = GetFrameTime();
