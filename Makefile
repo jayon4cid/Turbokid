@@ -26,8 +26,10 @@ GAME_SRC := src/main.c src/gfx/render.c $(SIM_SRC)
 
 all: platinum
 
+# raylib's Makefile wants its own enum (PLATFORM_DESKTOP), not DESKTOP:
+# a wrong value leaves GRAPHICS unset and emits a bare -D to gcc
 $(RAYLIB_LIB):
-	$(MAKE) -C $(RAYLIB_DIR) PLATFORM=DESKTOP
+	$(MAKE) -C $(RAYLIB_DIR) PLATFORM=PLATFORM_DESKTOP
 
 platinum: $(GAME_SRC) $(RAYLIB_LIB)
 	$(CC) $(CFLAGS) $(GAME_SRC) -o $@ -L$(RAYLIB_DIR)/src $(LDFLAGS)
