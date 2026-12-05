@@ -122,6 +122,27 @@ static void ResolveAxis(Player *p, const World *w, int axis, HitInfo *hit)
         if (axis == 1 && dir > 0.0f) { hit->hit = true; hit->mat = MAT_PLASTIC; }
         if (axis != 1) *vel = 0.0f;
     }
+
+    /* moving platforms: solid, and they remember to carry you */
+    for (int i = 0; i < w->platCount; i++) {
+        const Box *b = &w->platBoxes[i];
+        if (!OverlapBox(p->pos, p->half, *b)) continue;
+
+        if (axis != 1) {
+            float feet = p->pos.y - p->half.y;
+            float boxTop = b->center.y + b->half.y;
+            if (feet > boxTop - 0.12f) continue;
+        }
+        float halfSum = (axis == 1) ? (p->half.y + b->half.y)
+                                    : (p->half.x + b->half.x + p->half.z + b->half.z) * 0.5f;
+        float overlap = halfSum - fabsf(Comp(p->pos, axis) - Comp(b->center, axis));
+        float dir = ((*pos) < Comp(b->center, axis)) ? -1.0f : 1.0f;
+        *pos += dir * overlap;
+        if (axis == 1 && dir > 0.0f) {
+            hit->hit = true; hit->mat = MAT_PLASTIC;
+        }
+        if (axis != 1) *vel = 0.0f;
+    }
 }
 
 static void ChangeState(Player *p, PlayerState s)
@@ -215,6 +236,37 @@ void PlayerInit(Player *p, const World *w)
 
 void SimStep(Player *p, World *w, const Input *in, float dt)
 {
+    /* ---------------- moving platforms & the sim clock -------------- */
+    w->time += dt;
+    for (int i = 0; i < w->platCount; i++) {
+        MovingPlatform *mp = &w->platforms[i];
+        mp->prevPos = mp->pos;
+        float t = 0.5f + 0.5f
+            * sinf(w->time * 6.2831f / mp->period + mp->phase);
+        mp->pos.x = mp->a.x + (mp->b.x - mp->a.x) * t;
+        mp->pos.y = mp->a.y + (mp->b.y - mp->a.y) * t;
+        mp->pos.z = mp->a.z + (mp->b.z - mp->a.z) * t;
+        w->platBoxes[i].center = mp->pos;
+        w->platBoxes[i].half = mp->half;
+        w->platBoxes[i].mat = MAT_PLASTIC;
+        w->platBoxes[i].visible = true;
+    }
+    /* a grounded Pixel rides his platform: delta carried every step */
+    if (p->grounded) {
+        for (int i = 0; i < w->platCount; i++) {
+            const MovingPlatform *mp = &w->platforms[i];
+            float feet = p->pos.y - p->half.y;
+            float top = mp->pos.y + mp->half.y;
+            if (fabsf(p->pos.x - mp->pos.x) < mp->half.x + p->half.x
+                && fabsf(p->pos.z - mp->pos.z) < mp->half.z + p->half.z
+                && feet > top - 0.2f && feet < top + 0.2f) {
+                p->pos.x += mp->pos.x - mp->prevPos.x;
+                p->pos.y += mp->pos.y - mp->prevPos.y;
+                p->pos.z += mp->pos.z - mp->prevPos.z;
+            }
+        }
+    }
+
     /* ---------------- the world reacts: dominoes wake & topple ------ */
     UpdateDominoes(w, p, dt);
 
@@ -413,8 +465,11 @@ void SimStep(Player *p, World *w, const Input *in, float dt)
             w->cellsCollected++;
             p->faceMood = fminf(1.0f, p->faceMood + 0.15f);
             if (!p->overcharged) {
+                /* the Charge bank is lifetime: the empire survives the
+                 * district transition */
+                w->chargeBank++;
                 p->chargeMult = fminf(CHARGE_MULT_MAX,
-                    1.0f + (float)w->cellsCollected * CHARGE_MULT_STEP);
+                    1.0f + (float)w->chargeBank * CHARGE_MULT_STEP);
             }
         }
     }
@@ -437,6 +492,9 @@ void SimStep(Player *p, World *w, const Input *in, float dt)
 
     /* ---------------- the underworld reacts: cops, gangs, claws ----- */
     ActorsUpdate(p, w, in, dt);
+
+    /* the district banner: every bot found is a district claimed */
+    if (w->botCount > 0 && w->botsRescued >= w->botCount) w->actBanner = true;
 
     /* Chico-Chip dreams out loud */
     w->chico.lineTimer -= dt;

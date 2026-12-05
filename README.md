@@ -61,6 +61,22 @@ scheduled as the project's final task — see docs/CONTROLLER.md).
 - **Level flow**: finish a district's rescue count → ENTER moves you up
   the climb. Progress checkpoints every 15 m; the fall forgives.
 
+**Act 2, District 2 — The Warehouse District**
+
+- A dark, detuned toybox: hanging lamps, steel-and-crate palette, the
+  first taste of the empire's back rooms (per-district atmosphere dimming
+  is live in the renderer; Pixel himself never dims).
+- **Moving platforms** on sin loops — solid colliders that *carry* a
+  grounded Pixel (a pit bridge and a freight elevator between floors).
+- **Foremen**: elite watchmen with 12 m vision cones (drawn as translucent
+  yellow fans), yellow hardhats, clipboards. Longer sight than cops —
+  stealth angles matter.
+- **Plush stashes**: contraband towers of grippy plush with hidden cargo.
+  One spin shakes the stash loose — it spills two Platinum Charge cells.
+  The greed engine, weaponized.
+- **Layout**: two floors with a pit, a crate staircase, a high shelf,
+  2 foremen + 2 gang-bots, 8 Charge cells, 3 Lost Bots, 2 stashes.
+
 ## Art direction (from reference boards)
 
 - **Bots**: white chassis, bold accents (red boots, blue face glow),
@@ -75,7 +91,8 @@ scheduled as the project's final task — see docs/CONTROLLER.md).
 1. Act 1 slice — movement, materials, collectibles, Lost Bots ✅
 2. Act 2 Boardwalk — cops, gang-bots, spare/zap mercy engine, claw-machine
    rescues, level flow ✅
-3. The Warehouse District — stealth-platforming gauntlet, contraband plush
+3. The Warehouse District — stealth-platforming gauntlet, contraband
+   plush, moving platforms, foremen ✅
 4. The Neon Mile — rhythm level, jump timing on the beat, strobe lights
 5. The Harbor — vertical climb, **Captain Snaphook** (pendulum-cargo boss)
 6. The Chop Shop — take it over; the Mansion as a physics garden

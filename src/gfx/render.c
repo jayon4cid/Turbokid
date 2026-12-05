@@ -26,6 +26,9 @@ static const Color PAL[] = {
     [7] = { 184, 129,  82, 255 },   /* crate cardboard               */
     [8] = { 240, 238, 230, 255 },   /* porcelain bone                */
     [9] = { 190, 232, 250, 255 },   /* claw-machine glass            */
+    [10] = { 150, 118,  84, 255 },  /* warehouse crate wood          */
+    [11] = { 224, 110, 190, 255 },  /* contraband plush pile         */
+    [12] = { 130, 150, 180, 255 },  /* moving-platform steel         */
 };
 #define PAL_SIZE (int)(sizeof(PAL) / sizeof(PAL[0]))
 
@@ -37,6 +40,16 @@ static const Color FACE_HAPPY  = {  82, 214, 255, 255 };  /* blue glow     */
 static const Color FACE_COLD   = { 120, 140, 200, 255 };
 
 static Model g_cube;            /* one unit cube, tinted per draw */
+static float g_dim = 1.0f;      /* per-district palette dimming   */
+
+static Color Dim(Color c)
+{
+    if (g_dim >= 0.999f) return c;
+    return (Color){ (unsigned char)(c.r * g_dim), (unsigned char)(c.g * g_dim),
+                    (unsigned char)(c.b * g_dim), c.a };
+}
+
+static void ApplyDim(float d) { g_dim = d; }
 
 static void DrawXformCube(Vector3 pos, Vector3 half, Quaternion q, Color c)
 {
@@ -49,7 +62,7 @@ static void DrawXformCube(Vector3 pos, Vector3 half, Quaternion q, Color c)
 
 static void DrawAABB(Vector3 pos, Vector3 half, Color c)
 {
-    DrawCube(pos, half.x * 2.0f, half.y * 2.0f, half.z * 2.0f, c);
+    DrawCube(pos, half.x * 2.0f, half.y * 2.0f, half.z * 2.0f, Dim(c));
 }
 
 static const char *ChicoLinesCantina[] = {
@@ -63,6 +76,12 @@ static const char *ChicoLinesBoardwalk[] = {
     "CHICO-CHIP: Nobody ever asks where the prizes come from, hermano.",
     "CHICO-CHIP: When they put their hands up... that's on you. Not me.",
     "CHICO-CHIP: A penthouse. A tiger-bot. We're close, I can FEEL it.",
+};
+static const char *ChicoLinesWarehouse[] = {
+    "CHICO-CHIP: Keep your voice down. The foremen here... they're NOT toys.",
+    "CHICO-CHIP: Crates of contraband plush as far as the eye can see.",
+    "CHICO-CHIP: This is the big leagues now, Pixel. The CHOP SHOP league.",
+    "CHICO-CHIP: ...you're enjoying this, aren't you?"
 };
 #define CHICO_LINE_COUNT 4
 
@@ -143,23 +162,55 @@ static void DrawPixelBot(const Player *p)
     }
 }
 
-static void DrawCop(const Cop *c)
+static void DrawCop(const Cop *c, const Player *p)
 {
     bool stunned = c->state == COP_STUNNED;
+    bool foreman = c->kind == 1;
     Color body = stunned ? (Color){ 160, 168, 190, 255 } : (Color){ 244, 244, 248, 255 };
     Vector3 pos = c->pos;
     float bob = (c->state == COP_PATROL) ? fabsf(sinf(c->walkPhase)) * 0.06f : 0.0f;
     pos.y += bob;
     DrawCube(pos, 0.55f, 0.7f, 0.55f, body);
-    DrawCube(Vector3Add(pos, (Vector3){ 0, 0.46f, 0 }), 0.5f, 0.16f, 0.5f,
-             (Color){ 40, 54, 110, 255 });                       /* cap  */
-    DrawCube(Vector3Add(pos, (Vector3){ 0, 0.2f, 0.26f }), 0.36f, 0.12f, 0.02f,
-             (Color){ 30, 40, 80, 255 });                        /* visor*/
+
+    if (foreman) {
+        DrawCube(Vector3Add(pos, (Vector3){ 0, 0.46f, 0 }), 0.5f, 0.16f, 0.5f,
+                 (Color){ 250, 204, 60, 255 });                  /* hardhat */
+        DrawCube(Vector3Add(pos, (Vector3){ 0.32f, 0.1f, 0 }), 0.06f, 0.3f, 0.4f,
+                 (Color){ 230, 230, 220, 255 });                 /* clipboard */
+        /* the sweep: a long translucent vision cone when patrolling */
+        if (c->state == COP_PATROL) {
+            Vector2 dir = c->patrolDir;
+            float dl = sqrtf(dir.x * dir.x + dir.y * dir.y);
+            if (dl > 0.01f) {
+                dir.x /= dl; dir.y /= dl;
+                Vector3 tip[2];
+                for (int s = 0; s < 2; s++) {
+                    float a = (s == 0) ? 0.45f : -0.45f;
+                    float cx = dir.x * cosf(a) - dir.y * sinf(a);
+                    float cz = dir.x * sinf(a) + dir.y * cosf(a);
+                    tip[s] = (Vector3){ c->pos.x + cx * c->sight,
+                                        c->pos.y - 0.5f,
+                                        c->pos.z + cz * c->sight };
+                }
+                Vector3 base = { c->pos.x, c->pos.y - 0.5f, c->pos.z };
+                DrawTriangle3D(base, tip[0], tip[1],
+                               (Color){ 250, 220, 90, 40 });
+                DrawTriangle3D(base, tip[1], tip[0],
+                               (Color){ 250, 220, 90, 40 });
+            }
+        }
+    } else {
+        DrawCube(Vector3Add(pos, (Vector3){ 0, 0.46f, 0 }), 0.5f, 0.16f, 0.5f,
+                 (Color){ 40, 54, 110, 255 });                   /* cap  */
+        DrawCube(Vector3Add(pos, (Vector3){ 0, 0.2f, 0.26f }), 0.36f, 0.12f, 0.02f,
+                 (Color){ 30, 40, 80, 255 });                    /* visor*/
+    }
     if (stunned) {
         float a = (float)GetTime() * 6.0f;
         DrawCube(Vector3Add(pos, (Vector3){ cosf(a) * 0.3f, 0.9f, sinf(a) * 0.3f }),
                  0.1f, 0.1f, 0.1f, (Color){ 255, 220, 90, 255 });
     }
+    (void)p;
 }
 
 static void DrawGang(const GangBot *g)
@@ -196,6 +247,17 @@ static void DrawClaw(const ClawMachine *m)
     Vector3 pos = m->pos;
     if (m->shakeT > 0.0f) {
         pos.x += sinf(m->shakeT * 60.0f) * 0.05f;
+    }
+    if (m->kind == 1) {
+        /* contraband plush stash: a soft mound that hides cargo */
+        DrawCube(pos, 1.6f, 1.2f, 1.6f, PAL[11]);
+        DrawCube(Vector3Add(pos, (Vector3){ 0, 0.75f, 0 }), 1.0f, 0.4f, 1.0f,
+                 PAL[11]);
+        if (m->opened) {
+            DrawCube(Vector3Add(pos, (Vector3){ 0, 1.0f, 0 }), 0.8f, 0.2f, 0.8f,
+                     (Color){ 90, 60, 80, 255 });                /* torn open */
+        }
+        return;
     }
     float h = m->opened ? 0.6f : 1.2f;
     DrawCube(pos, 1.0f, h, 0.7f, PAL[9]);
@@ -262,7 +324,8 @@ static void DrawDomino(const Domino *d)
         Matrix tr = MatrixTranslate(edge.x, edge.y, edge.z);
         Matrix off = MatrixTranslate(-f.x * thick, d->half.y, -f.z * thick);
         g_cube.transform = MatrixMultiply(MatrixMultiply(tr, rot), off);
-        DrawModel(g_cube, (Vector3){ 0, 0, 0 }, 1.0f, (Color){ 246, 244, 238, 255 });
+        DrawModel(g_cube, (Vector3){ 0, 0, 0 }, 1.0f,
+                  Dim((Color){ 246, 244, 238, 255 }));
     } else {
         DrawAABB(d->rubbleCenter, d->rubbleHalf, (Color){ 226, 222, 210, 255 });
     }
@@ -289,10 +352,26 @@ static void DrawWorld3D(const World *w, const Player *p)
 
     for (int i = 0; i < w->dominoCount; i++) DrawDomino(&w->dominoes[i]);
 
-    for (int i = 0; i < w->copCount; i++) DrawCop(&w->cops[i]);
+    for (int i = 0; i < w->platCount; i++) {
+        const MovingPlatform *mp = &w->platforms[i];
+        DrawAABB(mp->pos, mp->half, PAL[12]);
+        DrawCube(Vector3Add(mp->pos, (Vector3){ 0, mp->half.y + 0.02f, 0 }),
+                 0.3f, 0.02f, 0.3f, (Color){ 255, 220, 90, 160 });
+    }
+
+    for (int i = 0; i < w->copCount; i++) DrawCop(&w->cops[i], p);
     for (int i = 0; i < w->gangCount; i++) DrawGang(&w->gangBots[i]);
     for (int i = 0; i < w->clawCount; i++) DrawClaw(&w->claws[i]);
     if (w->level == LEVEL_BOARDWALK) DrawFerrisWheel((float)GetTime());
+    if (w->level == LEVEL_WAREHOUSE) {
+        /* hanging work lamps: the only warmth in the Warehouse */
+        for (int i = 0; i < 6; i++) {
+            Vector3 lp = { -25.0f + (float)i * 10.0f, 8.6f, 0 };
+            DrawCube(lp, 0.8f, 0.25f, 0.8f, (Color){ 255, 214, 120, 255 });
+            DrawCube(Vector3Add(lp, (Vector3){ 0, 0.7f, 0 }), 0.05f, 1.2f, 0.05f,
+                     (Color){ 60, 60, 70, 255 });
+        }
+    }
 
     /* Platinum Charge: ultra-dense energy cells, glowing, greedy */
     for (int i = 0; i < w->cellCount; i++) {
@@ -425,7 +504,9 @@ static void DrawHUD(const World *w, const Player *p, const CameraRig *cam,
 
     /* Chico-Chip, dreaming out loud (his dreams get bigger each act) */
     {
-        const char *line = (w->level == LEVEL_BOARDWALK)
+        const char *line = (w->level == LEVEL_WAREHOUSE)
+            ? ChicoLinesWarehouse[w->chico.lineIdx % CHICO_LINE_COUNT]
+            : (w->level == LEVEL_BOARDWALK)
             ? ChicoLinesBoardwalk[w->chico.lineIdx % CHICO_LINE_COUNT]
             : ChicoLinesCantina[w->chico.lineIdx % CHICO_LINE_COUNT];
         int tw = MeasureText(line, 20);
@@ -447,14 +528,20 @@ static void DrawHUD(const World *w, const Player *p, const CameraRig *cam,
 
     /* district banner: the climb continues */
     if (w->botCount > 0 && w->botsRescued >= w->botCount) {
-        const char *t1 = (w->level == LEVEL_BOARDWALK)
-            ? "THE BOARDWALK IS YOURS"
-            : "ACT 1 COMPLETE";
-        const char *t2 = (w->level == LEVEL_BOARDWALK)
-            ? "Word spreads. The Chop Shop is watching. ENTER: next district soon."
+        const char *t1 = (w->level == LEVEL_WAREHOUSE)
+            ? "THE WAREHOUSE IS YOURS"
+            : (w->level == LEVEL_BOARDWALK) ? "THE BOARDWALK IS YOURS"
+                                            : "ACT 1 COMPLETE";
+        const char *t2 = (w->level == LEVEL_WAREHOUSE)
+            ? "The Chop Shop has your name on a manifest now."
+            : (w->level == LEVEL_BOARDWALK)
+            ? "Word spreads. ENTER: THE WAREHOUSE DISTRICT"
             : "The Climb awaits. ENTER: THE BOARDWALK";
-        const char *t3 = (w->level == LEVEL_BOARDWALK)
-            ? "(The Warehouse District approaches...)" : "";
+        const char *t3 = (w->level == LEVEL_WAREHOUSE)
+            ? "(The Neon Mile approaches...)"
+            : (w->level == LEVEL_BOARDWALK)
+            ? "(Crates of contraband plush, and the foremen who count them...)"
+            : "";
         int w1 = MeasureText(t1, 56), w2 = MeasureText(t2, 24);
         int w3 = t3[0] ? MeasureText(t3, 20) : 0;
         DrawRectangle(0, shh / 2 - 100, sw, 200, (Color){ 10, 14, 30, 160 });
@@ -493,12 +580,25 @@ void RenderFrame(const World *w, const Player *p, const CameraRig *rig,
     };
 
     BeginDrawing();
-    ClearBackground(SKY_DAY);
+    /* per-district atmosphere: the toybox dims as the empire grows */
+    Color sky = SKY_DAY;
+    Color sea = (Color){ 90, 170, 220, 255 };
+    float dim = 1.0f;
+    if (w->level == LEVEL_WAREHOUSE) {
+        sky = (Color){ 34, 30, 44, 255 };        /* dark, detuned */
+        dim = 0.62f;
+    } else if (w->level == LEVEL_BOARDWALK) {
+        sky = (Color){ 134, 208, 255, 255 };     /* a touch more gold */
+    }
+    ClearBackground(sky);
+    ApplyDim(dim);
     BeginMode3D(cam);
-    DrawPlane((Vector3){ 0, -30, 0 }, (Vector2){ 400, 400 },
-              (Color){ 90, 170, 220, 255 });   /* the sea around Toytana */
+    if (w->level != LEVEL_WAREHOUSE) {
+        DrawPlane((Vector3){ 0, -7, 0 }, (Vector2){ 400, 400 }, sea);
+    }
     DrawWorld3D(w, p);
     EndMode3D();
+    ApplyDim(1.0f);
     DrawHUD(w, p, rig, debug);
     EndDrawing();
 }

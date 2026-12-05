@@ -67,6 +67,8 @@ int main(void)
     bool debug = false;
     float acc = 0.0f;
     LevelId level = LEVEL_CANTINA;
+    int bank = 0;               /* lifetime Charge: the empire persists  */
+    int dents = 0;              /* so do the dents                       */
 
     while (!WindowShouldClose()) {
         if (IsKeyPressed(KEY_F1)) debug = !debug;
@@ -75,14 +77,28 @@ int main(void)
             pixel.vel = (Vector3){ 0, 0, 0 };
         }
 
-        /* level flow: finish a district's rescue count, move up the climb */
-        if (world.actBanner && IsKeyPressed(KEY_ENTER)) {
+        /* level flow: finish a district's rescue count, move up the climb.
+         * The Charge bank and the dents travel with you: the empire is
+         * you. */
+        if (world.actBanner
+            && (IsKeyPressed(KEY_ENTER)
+                || (IsGamepadAvailable(0)
+                    && IsGamepadButtonPressed(0,
+                        GAMEPAD_BUTTON_MIDDLE_RIGHT)))) {
             LevelId next = (LevelId)(level + 1);
             if (next < LEVEL_COUNT) {
                 level = next;
+                bank = world.chargeBank;
+                dents = pixel.dents;
                 WorldFree(&world);
                 WorldInit(&world, level);
+                world.chargeBank = bank;
                 PlayerInit(&pixel, &world);
+                pixel.dents = dents;
+                pixel.chargeMult = 1.0f
+                    + (float)bank * CHARGE_MULT_STEP;
+                if (pixel.chargeMult > CHARGE_MULT_MAX)
+                    pixel.chargeMult = CHARGE_MULT_MAX;
                 CameraInit(&cam, &pixel);
             }
         }

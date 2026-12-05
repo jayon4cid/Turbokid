@@ -32,6 +32,7 @@ internal buttons. The final pass will:
 | Spin attack      | E             | B (right face)                            | live   |
 | Spare (mercy)    | Q             | LB                                        | live   |
 | Zap (ruthless)   | F             | RB                                        | live   |
+| Next district    | Enter         | Start                                     | live   |
 | Feel debug       | F1            | —                                         | live   |
 | Controller layout| —             | —                                         | final pass |
 | Remap bindings   | —             | —                                         | final pass |

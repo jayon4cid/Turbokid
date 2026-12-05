@@ -29,6 +29,7 @@ static void AddCop(World *w, Vector3 home, Vector2 dir, float radius)
     memset(c, 0, sizeof(*c));
     c->pos = home; c->home = home;
     c->patrolDir = dir; c->patrolRadius = radius;
+    c->sight = 9.0f;
     c->state = COP_PATROL;
 }
 
@@ -47,6 +48,24 @@ static void AddClaw(World *w, Vector3 pos)
     m->pos = pos;
 }
 
+static void AddStash(World *w, Vector3 pos)
+{
+    ClawMachine *m = &w->claws[w->clawCount++];
+    memset(m, 0, sizeof(*m));
+    m->pos = pos;
+    m->kind = 1;
+}
+
+static void AddPlatform(World *w, Vector3 a, Vector3 b, Vector3 half,
+                        float period, float phase)
+{
+    MovingPlatform *p = &w->platforms[w->platCount++];
+    memset(p, 0, sizeof(*p));
+    p->a = a; p->b = b; p->half = half;
+    p->period = period; p->phase = phase;
+    p->pos = a;
+}
+
 /* ------------------------------------------------------------------
  * ACT 1 - Little Motorama: the alley behind El Fuego's Cantina.
  * Plaza top surface at y = 0.
@@ -57,6 +76,7 @@ static void BuildCantina(World *w)
     w->checkpoint = w->spawn;
     w->chico.pos = (Vector3){ 2.2f, 0.55f, -20.0f };
     w->chico.lineTimer = 2.0f;
+    w->actorBounds = (Vector2){ 33.0f, 25.0f };
 
     /* ---------------- the plaza (plastic, honest friction) --------- */
     AddBox(w, (Vector3){ 0, -0.5f, -2 }, (Vector3){ 34, 0.5f, 26 },
@@ -194,11 +214,13 @@ static void BuildBoardwalk(World *w)
         Box glass = { m->pos, { 1.0f, 1.2f, 0.7f }, MAT_PLASTIC, 9, false, false, true };
         w->boxes[w->boxCount++] = glass;
     }
+    w->actorBounds = (Vector2){ 41.0f, 4.4f };   /* nobody chases off the pier */
 
     /* boardwalk cops: three beats along the deck */
     AddCop(w, (Vector3){ -22, 0.55f, 0 }, (Vector2){ 1, 0 }, 6.0f);
     AddCop(w, (Vector3){ 0, 0.55f, 0 }, (Vector2){ 1, 0 }, 7.0f);
     AddCop(w, (Vector3){ 26, 0.55f, 0 }, (Vector2){ 1, 0 }, 6.0f);
+    for (int i = 0; i < w->copCount; i++) w->cops[i].sight = 9.0f;
 
     /* rival gang-bots guarding the smuggling machines */
     AddGang(w, (Vector3){ 4.5f, 0.55f, -3.0f });
@@ -228,6 +250,90 @@ static void BuildBoardwalk(World *w)
     AddTrigger(w, (Vector3){ 0, 1, 0 }, (Vector3){ 2, 2, 6 }, TRIGGER_CHARGE);
 }
 
+/* ------------------------------------------------------------------
+ * ACT 2, DISTRICT 2 - The Warehouse District: a stealth-platforming
+ * gauntlet through towering crates of contraband plush. Foremen sweep
+ * the aisles with long sight lines, moving platforms bridge the pits,
+ * and the plush stashes hide cargo a spin-attack can shake loose.
+ * Hall floor top at y = 0; two pits drop to the kill plane.
+ * ------------------------------------------------------------------ */
+static void BuildWarehouse(World *w)
+{
+    w->spawn = (Vector3){ -27, 1.0f, 0 };
+    w->checkpoint = w->spawn;
+    w->chico.pos = (Vector3){ -25, 0.55f, 3.0f };
+    w->chico.lineTimer = 2.0f;
+    w->actorBounds = (Vector2){ 30.0f, 14.5f };
+
+    /* the hall: two floors with a pit between them (-2 .. 8 in x) */
+    AddBox(w, (Vector3){ -16.5f, -0.5f, 0 }, (Vector3){ 14.5f, 0.5f, 15 },
+           MAT_PLASTIC, 0, false);
+    AddBox(w, (Vector3){ 19.5f, -0.5f, 0 }, (Vector3){ 11.5f, 0.5f, 15 },
+           MAT_PLASTIC, 0, false);
+
+    /* perimeter walls: nobody falls out, but the pits are open */
+    AddBox(w, (Vector3){ 0, 4, -15.5f }, (Vector3){ 31, 4, 0.5f }, MAT_PLASTIC, 7, false);
+    AddBox(w, (Vector3){ 0, 4, 15.5f }, (Vector3){ 31, 4, 0.5f }, MAT_PLASTIC, 7, false);
+    AddBox(w, (Vector3){ -31, 4, 0 }, (Vector3){ 0.5f, 4, 15.5f }, MAT_PLASTIC, 7, false);
+    AddBox(w, (Vector3){ 31, 4, 0 }, (Vector3){ 0.5f, 4, 15.5f }, MAT_PLASTIC, 7, false);
+
+    /* crate staircase on floor A: the climb begins */
+    AddBox(w, (Vector3){ -24, 0.6f, -4 }, (Vector3){ 1.5f, 0.6f, 1.5f }, MAT_PLASTIC, 7, false);
+    AddBox(w, (Vector3){ -21, 1.2f, -4 }, (Vector3){ 1.5f, 1.2f, 1.5f }, MAT_PLASTIC, 7, false);
+    AddBox(w, (Vector3){ -18, 1.8f, -4 }, (Vector3){ 1.5f, 1.8f, 1.5f }, MAT_PLASTIC, 7, false);
+    AddBox(w, (Vector3){ -15, 2.4f, -4 }, (Vector3){ 1.5f, 2.4f, 1.5f }, MAT_PLASTIC, 7, false);
+    AddBox(w, (Vector3){ -12, 3.0f, -4 }, (Vector3){ 1.5f, 3.0f, 1.5f }, MAT_PLASTIC, 7, false);
+
+    /* a tower of contraband plush: grippy, and one stash hides inside */
+    AddBox(w, (Vector3){ -6, 1.0f, 4 }, (Vector3){ 1.5f, 1.0f, 1.5f }, MAT_PLUSH, 11, false);
+    AddBox(w, (Vector3){ -6, 3.0f, 4 }, (Vector3){ 1.5f, 1.0f, 1.5f }, MAT_PLUSH, 11, false);
+    AddStash(w, (Vector3){ -6, 1.6f, 4 });
+
+    /* the pit crossing: two moving platforms, one fast, one lazy */
+    AddPlatform(w, (Vector3){ -2, 3.2f, -4 }, (Vector3){ 8, 3.2f, -4 },
+                (Vector3){ 1.6f, 0.25f, 1.6f }, 6.0f, 0.0f);
+    AddPlatform(w, (Vector3){ 8, 4.4f, 3 }, (Vector3){ 8, 1.2f, 3 },
+                (Vector3){ 1.6f, 0.25f, 1.6f }, 7.0f, 1.5f);
+
+    /* floor B: the foreman's aisle and the high shelf */
+    AddBox(w, (Vector3){ 24, 3, -9 }, (Vector3){ 5, 3, 3 }, MAT_PLASTIC, 7, false);
+    AddBox(w, (Vector3){ 16, 0.8f, -9 }, (Vector3){ 1.5f, 0.8f, 1.5f }, MAT_PLASTIC, 7, false);
+    AddBox(w, (Vector3){ 16, 2.2f, -9 }, (Vector3){ 1.5f, 0.8f, 1.5f }, MAT_PLASTIC, 7, false);
+    AddStash(w, (Vector3){ 20, 0.7f, 8 });
+
+    /* foremen: long sight lines down the aisles */
+    AddCop(w, (Vector3){ -8, 0.55f, 8 }, (Vector2){ 1, 0 }, 8.0f);
+    AddCop(w, (Vector3){ 20, 0.55f, 0 }, (Vector2){ 0, 1 }, 9.0f);
+    for (int i = 0; i < w->copCount; i++) {
+        w->cops[i].kind = 1;
+        w->cops[i].sight = 12.0f;
+    }
+
+    /* two gang-bots guarding the high shelf */
+    AddGang(w, (Vector3){ 22, 0.55f, -6 });
+    AddGang(w, (Vector3){ 26, 0.55f, -6 });
+
+    /* Platinum Charge: the gauntlet run */
+    Vector3 cellPos[] = {
+        { -24, 2.0f, -4 }, { -18, 3.2f, -4 }, { -12, 3.8f, -4 },
+        { 3, 4.0f, -4 },                                        /* over the pit */
+        { 3, 4.0f, -4 }, { 8, 5.2f, 3 },                        /* elevator line */
+        { 24, 6.8f, -9 },                                       /* high shelf   */
+        { 28, 0.9f, 10 },
+    };
+    for (int i = 0; i < 8; i++) {
+        ChargeCell *c = &w->cells[w->cellCount++];
+        c->pos = cellPos[i];
+        c->collected = false;
+        c->bobPhase = (float)i * 0.8f;
+    }
+
+    /* Lost Bots: the shelf lookout, the stash-minder, the far corner */
+    w->bots[w->botCount++] = (LostBot){ { 24, 6.6f, -9 }, false, false, 5, 0 };
+    w->bots[w->botCount++] = (LostBot){ { 16, 3.6f, -9 }, false, false, 6, 0 };
+    w->bots[w->botCount++] = (LostBot){ { 28, 0.6f, -12 }, false, false, 7, 0 };
+}
+
 void WorldInit(World *w, LevelId level)
 {
     memset(w, 0, sizeof(*w));
@@ -241,10 +347,13 @@ void WorldInit(World *w, LevelId level)
     w->cops = calloc(8, sizeof(Cop));
     w->gangBots = calloc(8, sizeof(GangBot));
     w->claws = calloc(4, sizeof(ClawMachine));
+    w->platforms = calloc(4, sizeof(MovingPlatform));
+    w->platBoxes = calloc(4, sizeof(Box));
     w->mercyPromptBot = -1;
 
     switch (level) {
     case LEVEL_BOARDWALK: BuildBoardwalk(w); break;
+    case LEVEL_WAREHOUSE: BuildWarehouse(w); break;
     case LEVEL_CANTINA:
     default:              BuildCantina(w); break;
     }
@@ -255,6 +364,7 @@ void WorldFree(World *w)
     free(w->boxes); free(w->dominoes); free(w->cells);
     free(w->bots); free(w->triggers);
     free(w->cops); free(w->gangBots); free(w->claws);
+    free(w->platforms); free(w->platBoxes);
     memset(w, 0, sizeof(*w));
 }
 

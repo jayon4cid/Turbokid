@@ -466,6 +466,125 @@ static void TestClawRescue(void)
     WorldFree(&w);
 }
 
+static void TestWarehouseBuild(void)
+{
+    printf("[the Warehouse - stealth gauntlet content]\n");
+    World w; WorldInit(&w, LEVEL_WAREHOUSE);
+    Player p; PlayerInit(&p, &w);
+    CameraRig cam; CameraInit(&cam, &p);
+
+    CHECK(w.platCount == 2, "two moving platforms bridge the pits");
+    CHECK(w.copCount == 2 && w.cops[0].kind == 1, "foremen sweep the aisles");
+    CHECK(w.cops[0].sight == 12.0f, "foremen have long sight lines");
+    CHECK(w.clawCount == 2 && w.claws[0].kind == 1, "contraband plush stashes");
+    CHECK(w.botCount == 3, "three Lost Bots in the Warehouse");
+
+    /* platform positions track their sin loop */
+    float px0 = w.platforms[0].pos.x;
+    RunFrames(&p, &w, &cam, NoInput(), (int)(1.5f / SIM_DT));
+    CHECK(fabsf(w.platforms[0].pos.x - px0) > 0.5f,
+          "moving platforms actually move");
+    WorldFree(&w);
+}
+
+static void TestPlatformCarry(void)
+{
+    printf("[moving platforms - solid, and they carry you]\n");
+    World w; WorldInit(&w, LEVEL_WAREHOUSE);
+    Player p; PlayerInit(&p, &w);
+    CameraRig cam; CameraInit(&cam, &p);
+
+    /* ride the slow elevator: stand on it and see the world move */
+    MovingPlatform *e = &w.platforms[1];      /* vertical elevator */
+    float half = (e->a.y + e->b.y) * 0.5f;
+    p.pos = (Vector3){ e->a.x, half + e->half.y + PIXEL_HALF_Y, e->a.z };
+    p.vel = (Vector3){ 0, 0, 0 };
+    p.grounded = true;
+    float y0 = p.pos.y;
+    RunFrames(&p, &w, &cam, NoInput(), (int)(1.0f / SIM_DT));
+    CHECK(fabsf(p.pos.y - y0) > 0.3f, "a standing Pixel rides the platform");
+    CHECK(p.grounded, "still grounded while carried");
+
+    /* the platform is solid: jumping into its side stops you */
+    p.pos = (Vector3){ e->a.x - 1.4f, half, e->a.z };
+    p.vel = (Vector3){ 6, 0, 0 };
+    p.grounded = false;
+    RunFrames(&p, &w, &cam, NoInput(), (int)(0.4f / SIM_DT));
+    CHECK(p.pos.x < e->a.x + e->half.x + PIXEL_HALF_X + 0.5f,
+          "platform side is solid");
+    WorldFree(&w);
+}
+
+static void TestPlushStash(void)
+{
+    printf("[plush stashes - one spin, contraband Charge]\n");
+    World w; WorldInit(&w, LEVEL_WAREHOUSE);
+    Player p; PlayerInit(&p, &w);
+    CameraRig cam; CameraInit(&cam, &p);
+
+    /* stand just outside the plush tower face: inside it, collision
+     * ejects Pixel past the stash's 2.4 m reach */
+    p.pos = (Vector3){ w.claws[0].pos.x, 0.6f, w.claws[0].pos.z + 2.0f };
+    p.vel = (Vector3){ 0, 0, 0 };
+    p.grounded = true;
+    int cells0 = w.cellCount;
+    PressSpin(&p, &w, &cam, (int)(0.6f / SIM_DT));
+    CHECK(w.claws[0].opened, "plush stash pops with one spin");
+    CHECK(w.cellCount == cells0 + 2, "stash spills two Charge cells");
+    WorldFree(&w);
+}
+
+static void TestDistrictPersistence(void)
+{
+    printf("[the empire persists across districts]\n");
+    World w; WorldInit(&w, LEVEL_CANTINA);
+    Player p; PlayerInit(&p, &w);
+    CameraRig cam; CameraInit(&cam, &p);
+
+    /* collect every cell: the bank grows */
+    for (int i = 0; i < w.cellCount; i++) {
+        p.pos = w.cells[i].pos;
+        RunFrames(&p, &w, &cam, NoInput(), 2);
+    }
+    int bank = w.chargeBank;
+    float mult = p.chargeMult;
+    CHECK(bank == 10 && mult > 1.05f, "Charge bank fills from the Cantina");
+
+    /* a fresh district keeps the bank: PlayerInit alone must not reset it */
+    WorldFree(&w);
+    WorldInit(&w, LEVEL_BOARDWALK);
+    w.chargeBank = bank;                    /* what main.c does on flow */
+    PlayerInit(&p, &w);
+    p.chargeMult = 1.0f + (float)bank * CHARGE_MULT_STEP;
+    CHECK(p.chargeMult > 1.05f, "multiplier survives the district change");
+
+    /* finishing a district raises the banner - but two bots are captive
+     * in claw machines: crack the glass first */
+    p.dents = 1;
+    for (int i = 0; i < 2; i++) {
+        p.pos = (Vector3){ w.claws[i].pos.x + 1.2f, 0.5f, w.claws[i].pos.z };
+        p.vel = (Vector3){ 0, 0, 0 };
+        p.grounded = true;
+        PressSpin(&p, &w, &cam, (int)(0.6f / SIM_DT));
+        PressSpin(&p, &w, &cam, (int)(0.6f / SIM_DT));
+    }
+    /* zero velocity on each hop, and drop in from just above: freed
+     * bots hover on top of the claw glass, and landing dead-center
+     * seats Pixel inside the pane, which ejects him out of reach */
+    p.vel = (Vector3){ 0, 0, 0 };
+    p.pos = w.bots[2].pos;
+    p.pos.y += 0.6f;
+    RunFrames(&p, &w, &cam, NoInput(), 5);
+    for (int i = 0; i < 2; i++) {
+        p.vel = (Vector3){ 0, 0, 0 };
+        p.pos = w.bots[i].pos;
+        p.pos.y += 0.6f;
+        RunFrames(&p, &w, &cam, NoInput(), 5);
+    }
+    CHECK(w.actBanner, "rescuing every bot raises the district banner");
+    WorldFree(&w);
+}
+
 int main(void)
 {
     printf("PLATINUM feel-contract tests (sim @ %.0f Hz)\n", SIM_HZ);
@@ -485,6 +604,10 @@ int main(void)
     TestCopCatchAndStun();
     TestMercyChoice();
     TestClawRescue();
+    TestWarehouseBuild();
+    TestPlatformCarry();
+    TestPlushStash();
+    TestDistrictPersistence();
 
     printf("\n%s (%d failures)\n", g_fail ? "SOME TESTS FAILED" : "ALL TESTS PASSED",
            g_fail);

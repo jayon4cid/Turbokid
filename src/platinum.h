@@ -245,6 +245,8 @@ typedef struct {
     Vector3 pos, home;
     Vector2 patrolDir;          /* unit, horizontal                       */
     float   patrolRadius;
+    float   sight;              /* detection distance                     */
+    int     kind;               /* 0 = beat cop, 1 = foreman              */
     CopState state;
     float   stunTimer;
     float   cooldown;           /* after a catch, backs off               */
@@ -269,10 +271,22 @@ typedef struct {
 
 typedef struct {
     Vector3 pos;
-    int     hits;               /* spin-attacks needed to crack the glass */
+    int     hits;               /* spin-attacks needed to crack it open   */
     bool    opened;
     float   shakeT;
+    int     kind;               /* 0 = claw machine, 1 = plush stash      */
 } ClawMachine;
+
+/* Moving platforms: kinematic boxes on sin loops. They are colliders
+ * and they carry a grounded Pixel - the Warehouse runs on them. */
+typedef struct {
+    Vector3 a, b;               /* endpoints of the loop                  */
+    Vector3 half;
+    float   period;             /* seconds for a full there-and-back      */
+    float   phase;
+    Vector3 pos;                /* sim-maintained current center          */
+    Vector3 prevPos;
+} MovingPlatform;
 
 typedef struct {
     Vector3 pos;                /* cartridge with a heart of gold        */
@@ -300,6 +314,7 @@ typedef struct {
 typedef enum {
     LEVEL_CANTINA = 0,
     LEVEL_BOARDWALK,
+    LEVEL_WAREHOUSE,
     LEVEL_COUNT
 } LevelId;
 
@@ -312,8 +327,13 @@ typedef struct {
     Cop        *cops;       int copCount;
     GangBot    *gangBots;   int gangCount;
     ClawMachine *claws;     int clawCount;
+    MovingPlatform *platforms; int platCount;
+    Box        *platBoxes;      /* parallel colliders, sim-maintained  */
 
     LevelId level;
+    float   time;               /* sim clock for platform loops           */
+    Vector2 actorBounds;        /* actors clamp inside this half-extent   */
+    int     chargeBank;         /* lifetime Charge: survives districts    */
     Vector3 spawn;
     Vector3 checkpoint;
     ChicoChip chico;

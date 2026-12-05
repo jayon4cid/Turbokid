@@ -28,6 +28,11 @@ static float Dist2D(Vector3 a, Vector3 b)
     return sqrtf(dx * dx + dz * dz);
 }
 
+static float ClampF(float v, float lo, float hi)
+{
+    return v < lo ? lo : (v > hi ? hi : v);
+}
+
 static void UpdateCops(Player *p, World *w, float dt)
 {
     for (int i = 0; i < w->copCount; i++) {
@@ -52,6 +57,7 @@ static void UpdateCops(Player *p, World *w, float dt)
         }
 
         float d = Dist2D(c->pos, p->pos);
+        float sight = c->sight > 0.0f ? c->sight : COP_SIGHT;
 
         /* the spin-attack defuses a cop for a moment: escape window */
         if (p->spinTimer > 0.0f && d < 1.4f
@@ -62,10 +68,10 @@ static void UpdateCops(Player *p, World *w, float dt)
             continue;
         }
 
-        bool sees = d < COP_SIGHT && fabsf(p->pos.y - c->pos.y) < 2.5f;
+        bool sees = d < sight && fabsf(p->pos.y - c->pos.y) < 2.5f;
 
         if (c->state == COP_PATROL) {
-            if (sees) { c->state = COP_CHASE; }
+            if (sees) { c->state = COP_CHASE; }  /* caught in the sweep */
             c->pos.x += c->patrolDir.x * 2.0f * dt;
             c->pos.z += c->patrolDir.y * 2.0f * dt;
             float dx = c->pos.x - c->home.x, dz = c->pos.z - c->home.z;
@@ -74,7 +80,8 @@ static void UpdateCops(Player *p, World *w, float dt)
                 c->patrolDir.y = -c->patrolDir.y;
             }
         } else if (c->state == COP_CHASE) {
-            if (!sees && d > COP_SIGHT * 1.4f) { c->state = COP_PATROL; continue; }
+            float sight = c->sight > 0.0f ? c->sight : COP_SIGHT;
+            if (!sees && d > sight * 1.4f) { c->state = COP_PATROL; continue; }
             if (d > 0.05f) {
                 float nx = (p->pos.x - c->pos.x) / d;
                 float nz = (p->pos.z - c->pos.z) / d;
@@ -82,6 +89,10 @@ static void UpdateCops(Player *p, World *w, float dt)
                 c->pos.z += nz * COP_SPEED * dt;
             }
         }
+
+        /* nobody chases you off the level: clamped to the floor plan */
+        c->pos.x = ClampF(c->pos.x, -w->actorBounds.x, w->actorBounds.x);
+        c->pos.z = ClampF(c->pos.z, -w->actorBounds.y, w->actorBounds.y);
 
         /* the catch: knockback, expressive and non-punitive */
         if (d < COP_CATCH && c->state == COP_CHASE) {
@@ -122,6 +133,8 @@ static void UpdateGangs(Player *p, World *w, const Input *in, float dt)
                 g->pos.x += ((p->pos.x - g->pos.x) / d) * GANG_SPEED * dt;
                 g->pos.z += ((p->pos.z - g->pos.z) / d) * GANG_SPEED * dt;
             }
+            g->pos.x = ClampF(g->pos.x, -w->actorBounds.x, w->actorBounds.x);
+            g->pos.z = ClampF(g->pos.z, -w->actorBounds.y, w->actorBounds.y);
             /* the spin-attack defuses them: a surrendered rival */
             if (p->spinTimer > 0.0f && d < 1.4f
                 && fabsf(p->pos.y - g->pos.y) < 1.5f) {
@@ -176,13 +189,16 @@ static void UpdateClaws(Player *p, World *w, float dt)
 
         float dx = p->pos.x - m->pos.x, dz = p->pos.z - m->pos.z;
         float d = sqrtf(dx * dx + dz * dz);
+        /* stashes sit inside plush towers: a longer reach than glass */
+        float reach = (m->kind == 1) ? 2.4f : 1.8f;
         /* one hit per spin: the shake gates re-registration */
-        if (p->spinTimer > 0.0f && m->shakeT <= 0.0f && d < 1.8f
+        if (p->spinTimer > 0.0f && m->shakeT <= 0.0f && d < reach
             && fabsf(p->pos.y - m->pos.y) < 1.8f) {
             m->hits++;
             m->shakeT = 0.5f;
             w->shakeImpulse += 0.25f;
-            if (m->hits >= CLAW_HITS) {
+            int needed = (m->kind == 1) ? 1 : CLAW_HITS;
+            if (m->hits >= needed) {
                 m->opened = true;
                 /* the captive Lost Bot pops free */
                 for (int j = 0; j < w->botCount; j++) {
@@ -192,6 +208,16 @@ static void UpdateClaws(Player *p, World *w, float dt)
                         && fabsf(b->pos.z - m->pos.z) < 0.5f) {
                         b->hidden = false;
                         b->pos.y = m->pos.y + 1.4f;
+                    }
+                }
+                /* plush stashes hide contraband Charge */
+                if (m->kind == 1) {
+                    for (int k = 0; k < 2 && w->cellCount < 16; k++) {
+                        ChargeCell *c = &w->cells[w->cellCount++];
+                        c->pos = (Vector3){ m->pos.x + (k - 0.5f) * 0.8f,
+                                            m->pos.y + 1.2f, m->pos.z };
+                        c->collected = false;
+                        c->bobPhase = (float)k * 0.4f;
                     }
                 }
             }
