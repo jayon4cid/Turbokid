@@ -1,53 +1,128 @@
-# PLATINUM - A Rise-and-Fall Robot Epic
-# Build: make            (builds vendored raylib, then the game)
-# Test:  make check      (headless feel-contract tests, no display needed)
+# ============================================================
+# PLATINUM - Build System
+# Linux / raylib / GCC
+# ============================================================
 
-RAYLIB_DIR := vendor/raylib
-RAYLIB_LIB := $(RAYLIB_DIR)/libraylib.a
+CC = gcc
 
-CC      ?= cc
-CFLAGS  := -std=c11 -O2 -Wall -Wextra -Wno-unused-parameter -Isrc -I$(RAYLIB_DIR)
-LDFLAGS :=
+PROJECT = platinum
+RAYLIB_DIR = vendor/raylib
+RAYLIB_LIB = $(RAYLIB_DIR)/libraylib.a
+BUILD_DIR = build
 
-# Linux/X11 link set; adjust for your platform (see vendor/raylib/README.md)
+CFLAGS = -std=c11 -O2 -Wall -Wextra -Wno-unused-parameter
+CPPFLAGS = -Isrc -I$(RAYLIB_DIR)
+
+LDFLAGS =
 UNAME_S := $(shell uname -s)
 ifeq ($(UNAME_S),Linux)
-  LDLIBS := -lraylib -lGL -lm -lpthread -ldl -lrt -lX11
+  LDLIBS = -lGL -lm -lpthread -ldl -lrt -lX11
 else ifeq ($(UNAME_S),Darwin)
-  LDLIBS := -lraylib -framework OpenGL -framework Cocoa -framework IOKit -framework CoreAudio -framework CoreVideo
+  LDLIBS = -framework OpenGL -framework Cocoa -framework IOKit -framework CoreAudio -framework CoreVideo
 else
-  LDLIBS := -lraylib -lopengl32 -lgdi32 -lwinmm -lws2_32
+  LDLIBS = -lopengl32 -lgdi32 -lwinmm -lws2_32
 endif
 
-SIM_SRC := src/sim/player.c src/sim/camera.c src/sim/world.c src/sim/actors.c src/sim/boss.c
-GAME_SRC := src/main.c src/gfx/render.c $(SIM_SRC)
+# ============================================================
+# SOURCE FILES
+# ============================================================
 
-.PHONY: all check clean run
+SIM_SRC = \
+	src/sim/player.c \
+	src/sim/camera.c \
+	src/sim/world.c \
+	src/sim/actors.c \
+	src/sim/boss.c
 
-all: platinum
+GAME_SRC = \
+	src/main.c \
+	src/gfx/render.c \
+	$(SIM_SRC)
 
-# raylib's Makefile wants its own enum (PLATFORM_DESKTOP), not DESKTOP:
-# a wrong value leaves GRAPHICS unset and emits a bare -D to gcc.
-# RAYLIB_RELEASE_PATH=. keeps the archive next to the flattened sources:
-# upstream's default (../src) assumes an unflattened raylib checkout
+TEST_SRC = \
+	tests/sim_test.c \
+	$(SIM_SRC)
+
+GAME_OBJ = $(patsubst %.c,$(BUILD_DIR)/%.o,$(GAME_SRC))
+TEST_OBJ = $(patsubst %.c,$(BUILD_DIR)/%.o,$(TEST_SRC))
+
+DEP_FILES = $(GAME_OBJ:.o=.d) $(TEST_OBJ:.o=.d)
+
+# ============================================================
+# TARGETS
+# ============================================================
+
+.PHONY: all clean run check release debug
+
+all: $(PROJECT)
+
+# ============================================================
+# RAYLIB BUILD
+# ============================================================
+# PLATFORM_DESKTOP is raylib's own enum (a bare DESKTOP leaves its
+# GRAPHICS variable unset and emits a broken -D to gcc)
+
 $(RAYLIB_LIB):
 	$(MAKE) -C $(RAYLIB_DIR) PLATFORM=PLATFORM_DESKTOP RAYLIB_RELEASE_PATH=.
 
-platinum: $(GAME_SRC) $(RAYLIB_LIB)
-	$(CC) $(CFLAGS) $(GAME_SRC) -o $@ -L$(RAYLIB_DIR) $(LDFLAGS) $(LDLIBS)
+# ============================================================
+# COMPILE SOURCE FILES
+# ============================================================
 
-run: platinum
-	./platinum
+$(BUILD_DIR)/%.o: %.c
+	@mkdir -p $(dir $@)
+	$(CC) $(CPPFLAGS) $(CFLAGS) -MMD -MP -c $< -o $@
 
-# Headless verification: sim is pure C + header-only raymath, so it
-# compiles, links and runs with no display and no raylib library.
-check:
-	$(CC) $(CFLAGS) tests/sim_test.c $(SIM_SRC) -o /tmp/platinum_sim_test -lm
-	/tmp/platinum_sim_test
-	@$(CC) $(CFLAGS) -fsyntax-only src/main.c
-	@$(CC) $(CFLAGS) -fsyntax-only src/gfx/render.c
-	@echo "gfx/main syntax OK"
+# ============================================================
+# LINK GAME
+# ============================================================
+
+$(PROJECT): $(GAME_OBJ) $(RAYLIB_LIB)
+	$(CC) $(LDFLAGS) -o $@ $(GAME_OBJ) $(RAYLIB_LIB) $(LDLIBS)
+
+# ============================================================
+# RUN GAME
+# ============================================================
+
+run: $(PROJECT)
+	./$(PROJECT)
+
+# ============================================================
+# SIMULATION TESTS
+# ============================================================
+
+check: $(TEST_OBJ)
+	$(CC) $(LDFLAGS) -o $(BUILD_DIR)/sim_test $(TEST_OBJ) -lm
+	$(BUILD_DIR)/sim_test
+	@echo "Simulation tests passed."
+
+# ============================================================
+# RELEASE BUILD
+# ============================================================
+
+release:
+	$(MAKE) clean
+	$(MAKE) CFLAGS="-std=c11 -O3 -DNDEBUG -Wall -Wextra -Wno-unused-parameter" all
+
+# ============================================================
+# DEBUG BUILD
+# ============================================================
+
+debug:
+	$(MAKE) clean
+	$(MAKE) CFLAGS="-std=c11 -O0 -g3 -Wall -Wextra -Wno-unused-parameter" all
+
+# ============================================================
+# CLEAN
+# ============================================================
 
 clean:
-	rm -f platinum
+	rm -rf $(BUILD_DIR)
+	rm -f $(PROJECT)
 	$(MAKE) -C $(RAYLIB_DIR) clean 2>/dev/null || true
+
+# ============================================================
+# AUTOMATIC HEADER DEPENDENCIES
+# ============================================================
+
+-include $(DEP_FILES)

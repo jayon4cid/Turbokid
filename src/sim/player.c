@@ -207,7 +207,6 @@ static void UpdateDominoes(World *w, const Player *p, float dt)
                 /* standing half = (width, height, thickness); flat, the
                  * height lies along the fall direction and the thickness
                  * becomes the new height */
-                float h = d->half.y * 2.0f;
                 float thick = fabsf(d->fallDir.x) * d->half.z
                             + fabsf(d->fallDir.z) * d->half.x;
                 d->rubbleHalf = (Vector3){

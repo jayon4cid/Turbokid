@@ -34,7 +34,6 @@ static const Color PAL[] = {
 #define PAL_SIZE (int)(sizeof(PAL) / sizeof(PAL[0]))
 
 static const Color SKY_DAY     = { 122, 200, 255, 255 };
-static const Color FOG_DAY     = { 186, 226, 255, 255 };
 static const Color PIXEL_BODY  = { 244, 244, 248, 255 };  /* white chassis */
 static const Color PIXEL_BOOTS = { 232,  62,  62, 255 };  /* red accents   */
 static const Color FACE_HAPPY  = {  82, 214, 255, 255 };  /* blue glow     */
@@ -52,6 +51,17 @@ static Color Dim(Color c)
 
 static void ApplyDim(float d) { g_dim = d; }
 
+/* raylib's DrawCube is unlit: every face renders the same color, so
+ * an unshaded world reads as flat rectangles. We bake the light in:
+ * top bright, camera-facing medium, sides dim, bottom dark. */
+static Color Shade(Color c, float k)
+{
+    int r = (int)(c.r * k), g = (int)(c.g * k), b = (int)(c.b * k);
+    return (Color){ (unsigned char)(r > 255 ? 255 : r),
+                    (unsigned char)(g > 255 ? 255 : g),
+                    (unsigned char)(b > 255 ? 255 : b), c.a };
+}
+
 static void DrawXformCube(Vector3 pos, Vector3 half, Quaternion q, Color c)
 {
     Matrix m = MatrixScale(half.x * 2.0f, half.y * 2.0f, half.z * 2.0f);
@@ -61,9 +71,25 @@ static void DrawXformCube(Vector3 pos, Vector3 half, Quaternion q, Color c)
     DrawModel(g_cube, (Vector3){ 0, 0, 0 }, 1.0f, c);
 }
 
+/* a watertight 6-face box: faces are inset 1 cm and overlap at the
+ * seams, so there are no hairline gaps at the edges */
 static void DrawAABB(Vector3 pos, Vector3 half, Color c)
 {
-    DrawCube(pos, half.x * 2.0f, half.y * 2.0f, half.z * 2.0f, Dim(c));
+    Color base = Dim(c);
+    DrawCube((Vector3){ pos.x, pos.y + half.y - 0.01f, pos.z },
+             half.x * 2.0f, 0.02f, half.z * 2.0f, Shade(base, 1.22f));
+    DrawCube((Vector3){ pos.x, pos.y - half.y + 0.01f, pos.z },
+             half.x * 2.0f, 0.02f, half.z * 2.0f, Shade(base, 0.50f));
+    DrawCube((Vector3){ pos.x, pos.y, pos.z + half.z - 0.01f },
+             half.x * 2.0f, half.y * 2.0f - 0.02f, 0.02f, base);
+    DrawCube((Vector3){ pos.x, pos.y, pos.z - half.z + 0.01f },
+             half.x * 2.0f, half.y * 2.0f - 0.02f, 0.02f, Shade(base, 0.72f));
+    DrawCube((Vector3){ pos.x + half.x - 0.01f, pos.y, pos.z },
+             0.02f, half.y * 2.0f - 0.02f, half.z * 2.0f - 0.02f,
+             Shade(base, 0.85f));
+    DrawCube((Vector3){ pos.x - half.x + 0.01f, pos.y, pos.z },
+             0.02f, half.y * 2.0f - 0.02f, half.z * 2.0f - 0.02f,
+             Shade(base, 0.85f));
 }
 
 static const char *ChicoLinesCantina[] = {
@@ -217,6 +243,9 @@ static void DrawCop(const Cop *c, const Player *p)
         DrawCube(Vector3Add(pos, (Vector3){ cosf(a) * 0.3f, 0.9f, sinf(a) * 0.3f }),
                  0.1f, 0.1f, 0.1f, (Color){ 255, 220, 90, 255 });
     }
+    /* grounding shadow: actors at y 0.55 sit 0.2 over their floor */
+    DrawCube((Vector3){ c->pos.x, 0.03f, c->pos.z }, 0.9f, 0.02f, 0.9f,
+             (Color){ 30, 40, 70, 55 });
     (void)p;
 }
 
@@ -247,6 +276,11 @@ static void DrawGang(const GangBot *g)
     float eyeY = pos.y + 0.18f * crouch;
     DrawCube((Vector3){ pos.x - 0.1f, eyeY, pos.z + 0.26f }, 0.07f, 0.07f, 0.02f, eye);
     DrawCube((Vector3){ pos.x + 0.1f, eyeY, pos.z + 0.26f }, 0.07f, 0.07f, 0.02f, eye);
+
+    /* grounding shadow (zapped rivals already burn a scorch mark) */
+    if (g->state != GANG_ZAPPED)
+        DrawCube((Vector3){ g->pos.x, 0.03f, g->pos.z }, 0.8f, 0.02f, 0.8f,
+                 (Color){ 30, 40, 70, 55 });
 }
 
 static void DrawClaw(const ClawMachine *m)
@@ -664,6 +698,25 @@ static void DrawHUD(const World *w, const Player *p, const CameraRig *cam,
     DrawFPS(sw - 90, 12);
 }
 
+/* the sea: a two-tone base with drifting foam bands - it reads as
+ * water instead of a dead flat plane, no shader required */
+static void DrawSea(float time, Color base)
+{
+    DrawPlane((Vector3){ 0, -7, 0 }, (Vector2){ 440, 440 }, base);
+    for (int i = 0; i < 7; i++) {
+        float z = -150.0f + (float)i * 50.0f
+                + sinf(time * 0.6f + (float)i * 2.4f) * 12.0f;
+        DrawCube((Vector3){ 0, -6.94f, z }, 440, 0.02f, 3.0f,
+                 (Color){ 160, 220, 250, 110 });
+    }
+    for (int i = 0; i < 7; i++) {
+        float x = -150.0f + (float)i * 50.0f
+                + cosf(time * 0.45f + (float)i * 1.9f) * 10.0f;
+        DrawCube((Vector3){ x, -6.94f, 0 }, 3.0f, 0.02f, 440,
+                 (Color){ 160, 220, 250, 90 });
+    }
+}
+
 void RenderFrame(const World *w, const Player *p, const CameraRig *rig,
                  bool debug)
 {
@@ -696,7 +749,7 @@ void RenderFrame(const World *w, const Player *p, const CameraRig *rig,
     ApplyDim(dim);
     BeginMode3D(cam);
     if (w->level != LEVEL_WAREHOUSE) {
-        DrawPlane((Vector3){ 0, -7, 0 }, (Vector2){ 400, 400 }, sea);
+        DrawSea(time, sea);
     }
     DrawWorld3D(w, p);
     EndMode3D();
